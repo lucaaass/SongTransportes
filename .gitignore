@@ -1,0 +1,15 @@
+# Dependências e build
+node_modules
+dist
+dist-ssr
+*.local
+
+# Variáveis de ambiente (nunca enviar ao GitHub)
+.env
+.env.*
+
+# Logs e editor
+npm-debug.log*
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

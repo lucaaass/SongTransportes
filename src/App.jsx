@@ -1,0 +1,1083 @@
+import { supabase } from './lib/supabase';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Menu,
+  X,
+  Plane,
+  CarFront,
+  Package,
+  ShieldCheck,
+  Clock3,
+  Handshake,
+  MapPin,
+  Mail,
+  MessageCircle,
+  Star,
+  Quote,
+  CheckCircle2,
+  Send,
+  Sparkles,
+  ChevronDown,
+  Route,
+} from 'lucide-react';
+
+// --- CONFIGURAÇÃO E DADOS ---
+const CONTACT = {
+  phone: '5511973399265',
+  formattedPhone: '(11) 9.7339-9265',
+  email: 'songdjesus@gmail.com',
+  region: 'Interior de São Paulo',
+};
+
+const MEDIA = {
+  heroExecutive: '/images/hero-executivo.jpg',
+  privateTravel: '/images/viagem-particular.jpg',
+  documentsCourier: '/images/documentos-malotes.jpg',
+};
+
+const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
+
+const getWhatsappUrl = (
+  message = 'Olá! Gostaria de solicitar um orçamento com a Song Transportes.'
+) => `https://wa.me/${CONTACT.phone}?text=${encodeURIComponent(message)}`;
+
+const NAV_ITEMS = [
+  { label: 'Início', href: '#inicio' },
+  { label: 'Serviços', href: '#servicos' },
+  { label: 'Sobre nós', href: '#sobre' },
+  { label: 'FAQ', href: '#faq' },
+  { label: 'Avaliações', href: '#avaliacoes' },
+  { label: 'Contato', href: '#contato' },
+];
+
+const QUICK_ROUTES = [
+  { label: 'Aeroporto de Viracopos', destination: 'Aeroporto de Viracopos (VCP)' },
+  { label: 'Aeroporto de Guarulhos', destination: 'Aeroporto de Guarulhos (GRU)' },
+  { label: 'Aeroporto de Congonhas', destination: 'Aeroporto de Congonhas (CGH)' },
+  { label: 'Interior de São Paulo', destination: 'Interior de São Paulo' },
+];
+
+const SERVICES = [
+  {
+    icon: Plane,
+    image: MEDIA.heroExecutive,
+    imageAlt: 'Sedã executivo preto próximo ao aeroporto ao entardecer',
+    title: 'Viagens executivas',
+    text: 'Traslados com conforto, pontualidade e discrição para reuniões, eventos e voos.',
+    tag: 'Aeroporto de Viracopos',
+  },
+  {
+    icon: CarFront,
+    image: MEDIA.privateTravel,
+    imageAlt: 'Veículo executivo em rodovia do interior de São Paulo',
+    title: 'Viagens particulares',
+    text: 'Deslocamentos sob medida para você e sua família viajarem com tranquilidade.',
+    tag: 'Atendimento sob consulta',
+  },
+  {
+    icon: Package,
+    image: MEDIA.documentsCourier,
+    imageAlt: 'Documentos corporativos e malote em interior executivo',
+    title: 'Documentos e malotes',
+    text: 'Coleta e entrega de documentos, contratos e volumes com responsabilidade e agilidade.',
+    tag: 'Agilidade e atenção',
+  },
+];
+
+const BENEFITS = [
+  {
+    icon: ShieldCheck,
+    title: 'Segurança',
+    text: 'Condução responsável e cuidado em cada quilômetro.',
+  },
+  {
+    icon: Sparkles,
+    title: 'Conforto',
+    text: 'Uma viagem tranquila e bem cuidada do início ao fim.',
+  },
+  {
+    icon: Clock3,
+    title: 'Pontualidade',
+    text: 'Respeito rigoroso aos horários combinados.',
+  },
+  {
+    icon: Handshake,
+    title: 'Confiança',
+    text: 'Atendimento direto, transparente e próximo.',
+  },
+];
+
+const FAQ_ITEMS = [
+  {
+    question: 'Como solicito um orçamento e agendo uma viagem?',
+    answer:
+      'Você pode preencher o gerador rápido nesta página ou clicar nos botões de WhatsApp informando serviço, origem, destino, data e horário. Respondemos diretamente para confirmar os detalhes.',
+  },
+  {
+    question: 'Quais regiões e destinos a Song Transportes atende?',
+    answer:
+      'Atendemos em todo o interior de São Paulo, incluindo traslados para aeroportos (como Viracopos, Guarulhos e Congonhas), viagens particulares e entregas de documentos e malotes.',
+  },
+  {
+    question: 'Posso agendar coleta e entrega de documentos ou malotes?',
+    answer:
+      'Sim. Realizamos a coleta e a entrega de documentos, contratos, pequenos volumes e malotes com atenção e cuidado em cada etapa do trajeto.',
+  },
+  {
+    question: 'Com quanta antecedência devo reservar?',
+    answer:
+      'Recomendamos entrar em contato com a maior antecedência possível para garantir disponibilidade no horário desejado, mas também verificamos demandas mais próximas conforme a agenda do dia.',
+  },
+];
+
+// --- COMPONENTES ---
+
+function Brand({ footer = false }) {
+  return (
+    <a
+      className={`brand ${footer ? 'brand-footer' : ''}`}
+      href="#inicio"
+      aria-label="Song Transportes - início"
+    >
+      <span className="brand-mark">
+        S<span>›</span>
+      </span>
+      <span className="brand-name">
+        SONG<small>TRANSPORTES</small>
+      </span>
+    </a>
+  );
+}
+
+function Stars({ value = 5, size = 18, interactive = false, onChange }) {
+  return (
+    <div
+      className={`stars ${interactive ? 'stars-interactive' : ''}`}
+      role={interactive ? 'radiogroup' : 'img'}
+      aria-label={`Avaliação: ${value} de 5 estrelas`}
+    >
+      {[1, 2, 3, 4, 5].map((starNumber) => {
+        const isActive = starNumber <= value;
+        return (
+          <button
+            key={starNumber}
+            type="button"
+            disabled={!interactive}
+            onClick={() => onChange?.(starNumber)}
+            aria-label={`${starNumber} estrela${starNumber > 1 ? 's' : ''}`}
+            aria-pressed={interactive ? isActive : undefined}
+            className={isActive ? 'star active' : 'star'}
+          >
+            <Star
+              size={size}
+              fill={isActive ? 'currentColor' : 'none'}
+              strokeWidth={2.2}
+            />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Header() {
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  return (
+    <header className="header">
+      <div className="container nav-wrap">
+        <Brand />
+
+        <button
+          type="button"
+          className="mobile-toggle"
+          onClick={() => setMenuOpen((prev) => !prev)}
+          aria-expanded={menuOpen}
+          aria-controls="main-nav"
+          aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
+        >
+          {menuOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+
+        <nav id="main-nav" className={menuOpen ? 'nav open' : 'nav'}>
+          {NAV_ITEMS.map(({ label, href }) => (
+            <a key={href} href={href} onClick={() => setMenuOpen(false)}>
+              {label}
+            </a>
+          ))}
+          <a
+            className="nav-cta"
+            href={getWhatsappUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MessageCircle size={17} /> Orçamento
+          </a>
+        </nav>
+
+        <a
+          className="header-phone"
+          href={getWhatsappUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <MessageCircle size={18} />
+          <span>{CONTACT.formattedPhone}</span>
+        </a>
+      </div>
+    </header>
+  );
+}
+
+function Hero() {
+  return (
+    <section className="hero" id="inicio">
+      <div className="hero-ambient" aria-hidden="true" />
+
+      <div className="container hero-grid">
+        <div className="hero-copy">
+          <span className="eyebrow">
+            <span /> TRANSPORTE EXECUTIVO &amp; LOGÍSTICA
+          </span>
+
+          <h1>
+            Seu destino,
+            <br />
+            <em>nossa responsabilidade.</em>
+          </h1>
+
+          <p>
+            Traslados executivos, viagens particulares e entregas com conforto,
+            segurança e pontualidade em todo o interior de São Paulo.
+          </p>
+
+          <div className="hero-actions">
+            <a className="button button-primary" href="#contato">
+              <MessageCircle size={20} />
+              Solicite um orçamento
+              <ArrowRight size={18} />
+            </a>
+
+            <a className="button button-ghost" href="#servicos">
+              Ver serviços
+            </a>
+          </div>
+
+          <div className="hero-points">
+            <span>
+              <ShieldCheck size={16} /> Segurança
+            </span>
+            <span>
+              <Clock3 size={16} /> Pontualidade
+            </span>
+            <span>
+              <CheckCircle2 size={16} /> Confiança
+            </span>
+          </div>
+        </div>
+
+        <div className="hero-media">
+          <div className="hero-frame">
+            <img
+              src="/images/hero-frame.png"
+              alt="Veículo executivo preto"
+              loading="eager"
+            />
+
+            <div className="hero-frame-overlay" />
+
+            <div className="hero-badge-card">
+              <span className="hero-badge-dot" />
+              <div>
+                <strong>Atendimento sob medida</strong>
+                <small>Interior de SP • Viracopos e região</small>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="hero-bottom">
+        <div className="container hero-bottom-inner">
+          <span>
+            <MapPin size={17} /> Atendimento em todo o {CONTACT.region}
+          </span>
+
+          <span className="hero-bottom-divider" aria-hidden="true" />
+
+          <span>
+            <Clock3 size={17} /> Agendamento rápido e direto pelo WhatsApp
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ServicesSection() {
+  return (
+    <section className="section services-section" id="servicos">
+      <div className="container">
+        <div className="section-heading">
+          <span className="eyebrow">
+            <span /> COMO PODEMOS AJUDAR
+          </span>
+          <h2>
+            Nossos <em>serviços</em>
+          </h2>
+          <p>
+            Soluções de mobilidade e transporte pensadas para acompanhar a sua
+            rotina.
+          </p>
+        </div>
+
+        <div className="service-grid">
+          {SERVICES.map(
+            ({ icon: Icon, image, imageAlt, title, text, tag }, index) => (
+              <article className="service-card" key={title}>
+                <div className="service-media">
+                  <img src={image} alt={imageAlt} loading="lazy" />
+                  <span className="service-number">
+                    {String(index + 1).padStart(2, '0')}
+                  </span>
+                </div>
+
+                <div className="service-body">
+                  <div className="service-header-row">
+                    <span className="service-icon">
+                      <Icon size={22} />
+                    </span>
+                    <span className="service-tag">{tag}</span>
+                  </div>
+
+                  <h3>{title}</h3>
+                  <p>{text}</p>
+
+                  <a
+                    href={getWhatsappUrl(
+                      `Olá! Gostaria de saber mais sobre ${title.toLowerCase()}.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-link"
+                  >
+                    <span>Consultar serviço</span>
+                    <ArrowRight size={16} />
+                  </a>
+                </div>
+              </article>
+            )
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AboutSection() {
+  return (
+    <section className="about-section" id="sobre">
+      <div className="container about-grid">
+        <div className="about-art">
+          <div className="about-ring">
+            <span className="brand-mark">
+              S<span>›</span>
+            </span>
+            <strong>
+              SONG<small>TRANSPORTES</small>
+            </strong>
+          </div>
+          <div className="about-stamp">
+            SEU CAMINHO
+            <br />
+            <b>EM BOAS MÃOS</b>
+          </div>
+        </div>
+
+        <div className="about-copy">
+          <span className="eyebrow">
+            <span /> SOBRE A SONG
+          </span>
+          <h2>
+            Movendo seu mundo com <em>segurança.</em>
+          </h2>
+          <p>
+            A Song Transportes trabalha para entregar uma experiência de
+            deslocamento confiável, confortável e pontual. Cada trajeto é
+            planejado com atenção aos detalhes e respeito ao compromisso firmado
+            com você.
+          </p>
+          <p>
+            Atendemos viagens executivas, deslocamentos particulares e entregas
+            de documentos e malotes em todo o interior de São Paulo, com
+            orçamentos e agendamentos ágeis pelo WhatsApp.
+          </p>
+          <a
+            className="button button-outline"
+            href={getWhatsappUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Fale com a Song <ArrowRight size={18} />
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function BenefitsSection() {
+  return (
+    <section className="benefits-section">
+      <div className="container">
+        <div className="section-heading compact">
+          <span className="eyebrow">
+            <span /> NOSSO COMPROMISSO
+          </span>
+          <h2>
+            Por que escolher a <em>Song?</em>
+          </h2>
+        </div>
+
+        <div className="benefit-grid">
+          {BENEFITS.map(({ icon: Icon, title, text }) => (
+            <div className="benefit" key={title}>
+              <span className="benefit-icon">
+                <Icon size={25} />
+              </span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FaqSection() {
+  const [openIndex, setOpenIndex] = useState(0);
+
+  return (
+    <section className="section faq-section" id="faq">
+      <div className="container faq-container">
+        <div className="section-heading">
+          <span className="eyebrow">
+            <span /> DÚVIDAS FREQUENTES
+          </span>
+          <h2>
+            Perguntas <em>comuns</em>
+          </h2>
+          <p>
+            Informações objetivas para facilitar seu agendamento antes mesmo da
+            viagem.
+          </p>
+        </div>
+
+        <div className="faq-list">
+          {FAQ_ITEMS.map((item, idx) => {
+            const isOpen = openIndex === idx;
+            return (
+              <div
+                className={`faq-item ${isOpen ? 'open' : ''}`}
+                key={item.question}
+              >
+                <button
+                  type="button"
+                  className="faq-trigger"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenIndex(isOpen ? null : idx)}
+                >
+                  <span>{item.question}</span>
+                  <ChevronDown size={19} className="faq-chevron" />
+                </button>
+                {isOpen && (
+                  <div className="faq-panel">
+                    <p>{item.answer}</p>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function ReviewsSection() {
+  const [reviews, setReviews] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({ name: '', rating: 5, comment: '' });
+  const [mediaFile, setMediaFile] = useState(null);
+  const [mediaPreview, setMediaPreview] = useState(null);
+  const [feedback, setFeedback] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadReviews() {
+      if (!supabase) {
+        setLoading(false);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('id, name, rating, comment, media_url, media_type, created_at')
+        .order('created_at', { ascending: false })
+        .limit(50);
+
+      if (!active) return;
+
+      if (error) {
+        console.error('Erro ao carregar avaliações:', error);
+        setFeedback(`Erro ao carregar (${error.code || 'sem código'}): ${error.message}`);
+      } else if (Array.isArray(data)) {
+        setReviews(data);
+      }
+      setLoading(false);
+    }
+
+    loadReviews();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mediaFile) {
+      setMediaPreview(null);
+      return;
+    }
+
+    const url = URL.createObjectURL(mediaFile);
+    const kind = mediaFile.type.startsWith('video/') ? 'video' : 'image';
+    setMediaPreview({ url, kind });
+
+    return () => URL.revokeObjectURL(url);
+  }, [mediaFile]);
+
+  const average = useMemo(() => {
+    if (!reviews.length) return 0;
+    return reviews.reduce((sum, item) => sum + item.rating, 0) / reviews.length;
+  }, [reviews]);
+
+  const visibleReviews = showAll ? reviews : reviews.slice(0, 3);
+
+  function handleFileChange(event) {
+    const file = event.target.files?.[0];
+    setFeedback('');
+
+    if (!file) {
+      setMediaFile(null);
+      return;
+    }
+
+    const isImage = file.type.startsWith('image/');
+    const isVideo = file.type.startsWith('video/');
+
+    if (!isImage && !isVideo) {
+      event.target.value = '';
+      setFeedback('Envie apenas um arquivo de imagem ou vídeo.');
+      return;
+    }
+
+    if (file.size > MAX_MEDIA_BYTES) {
+      event.target.value = '';
+      setFeedback('O arquivo deve ter no máximo 20 MB.');
+      return;
+    }
+
+    setMediaFile(file);
+  }
+
+  function clearMedia() {
+    setMediaFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setFeedback('');
+
+    const cleanName = form.name.trim();
+    const cleanComment = form.comment.trim();
+    if (!cleanName || cleanComment.length < 5) return;
+
+    if (!supabase) {
+      setFeedback('Configure as variáveis do Supabase no arquivo .env para salvar avaliações.');
+      return;
+    }
+
+    setSubmitting(true);
+
+    let mediaUrl = null;
+    let mediaType = null;
+
+    if (mediaFile) {
+      const ext =
+        mediaFile.name.split('.').pop()?.toLowerCase() ||
+        (mediaFile.type.startsWith('video/') ? 'mp4' : 'jpg');
+      const filePath = `${crypto.randomUUID()}.${ext}`;
+
+      const { error: uploadError } = await supabase.storage
+        .from('review-media')
+        .upload(filePath, mediaFile, {
+          contentType: mediaFile.type,
+          upsert: false,
+        });
+
+      if (uploadError) {
+        setSubmitting(false);
+        console.error('Erro no upload de mídia:', uploadError);
+        setFeedback(`Erro ao enviar mídia: ${uploadError.message}`);
+        return;
+      }
+
+      const { data: publicUrlData } = supabase.storage
+        .from('review-media')
+        .getPublicUrl(filePath);
+
+      mediaUrl = publicUrlData?.publicUrl || null;
+      mediaType = mediaFile.type.startsWith('video/') ? 'video' : 'image';
+    }
+
+    const { data, error } = await supabase
+      .from('reviews')
+      .insert([
+        {
+          name: cleanName,
+          rating: form.rating,
+          comment: cleanComment,
+          media_url: mediaUrl,
+          media_type: mediaType,
+        },
+      ])
+      .select('id, name, rating, comment, media_url, media_type, created_at')
+      .single();
+
+    setSubmitting(false);
+
+    if (error) {
+      console.error('Erro ao salvar avaliação:', error);
+      setFeedback(`Erro ao salvar (${error.code || 'sem código'}): ${error.message}`);
+      return;
+    }
+
+    setReviews((prev) => [data, ...prev]);
+    setForm({ name: '', rating: 5, comment: '' });
+    clearMedia();
+    setFeedback('Avaliação publicada com sucesso! Obrigado por compartilhar sua experiência.');
+  }
+
+  return (
+    <section className="reviews-section section" id="avaliacoes">
+      <div className="container">
+        <div className="section-heading">
+          <span className="eyebrow">
+            <span /> A EXPERIÊNCIA DE QUEM VIAJA COM A GENTE
+          </span>
+          <h2>
+            O que dizem nossos <em>clientes</em>
+          </h2>
+          <p>Sua opinião ajuda a Song Transportes a evoluir continuamente.</p>
+        </div>
+
+        <div className="reviews-layout">
+          <div className="rating-summary">
+            <span className="summary-label">AVALIAÇÃO DOS CLIENTES</span>
+            <div className="rating-number">
+              {reviews.length ? average.toFixed(1).replace('.', ',') : '—'}
+            </div>
+            <Stars value={reviews.length ? Math.round(average) : 0} size={22} />
+            <p>
+              {loading
+                ? 'Carregando avaliações...'
+                : reviews.length
+                  ? `${reviews.length} avaliação${reviews.length > 1 ? 'ões' : ''} publicada${reviews.length > 1 ? 's' : ''}`
+                  : 'Seja o primeiro a avaliar'}
+            </p>
+            <div className="rating-note">
+              <Star size={15} fill="currentColor" />
+              <span>Avaliações reais verificadas de clientes.</span>
+            </div>
+          </div>
+
+          <div className="review-list">
+            {loading ? (
+              <div className="empty-reviews">
+                <strong>Carregando depoimentos...</strong>
+                <span>Buscando avaliações recentes dos nossos passageiros.</span>
+              </div>
+            ) : reviews.length > 0 ? (
+              <>
+                {visibleReviews.map((review) => (
+                  <article className="review-card" key={review.id}>
+                    <Quote className="quote-icon" size={22} />
+                    <Stars value={review.rating} size={16} />
+                    <p>“{review.comment}”</p>
+
+                    {review.media_url && review.media_type === 'image' && (
+                      <div className="review-media">
+                        <img
+                          src={review.media_url}
+                          alt={`Foto enviada por ${review.name}`}
+                          loading="lazy"
+                        />
+                      </div>
+                    )}
+
+                    {review.media_url && review.media_type === 'video' && (
+                      <div className="review-media">
+                        <video src={review.media_url} controls preload="metadata" />
+                      </div>
+                    )}
+
+                    <div className="review-author">
+                      <span className="avatar">
+                        {review.name?.charAt(0)?.toUpperCase() || 'C'}
+                      </span>
+                      <div>
+                        <strong>{review.name}</strong>
+                        <small>
+                          {new Date(review.created_at).toLocaleDateString('pt-BR')}
+                        </small>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+                {reviews.length > 3 && (
+                  <button
+                    type="button"
+                    className="button button-outline"
+                    onClick={() => setShowAll((prev) => !prev)}
+                  >
+                    {showAll
+                      ? 'Mostrar menos'
+                      : `Ver todas as ${reviews.length} avaliações`}
+                  </button>
+                )}
+              </>
+            ) : (
+              <div className="empty-reviews">
+                <Star size={24} />
+                <strong>As primeiras avaliações começam aqui.</strong>
+                <span>
+                  Compartilhe como foi sua experiência com a Song Transportes.
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="review-form-wrap">
+          <div>
+            <span className="eyebrow">
+              <span /> CONTE SUA EXPERIÊNCIA
+            </span>
+            <h3>Deixe sua avaliação</h3>
+            <p>
+              Selecione uma nota, conte como foi o atendimento e, se quiser,
+              anexe uma foto ou vídeo.
+            </p>
+          </div>
+
+          <form className="review-form" onSubmit={handleSubmit}>
+            <label>
+              Seu nome
+              <input
+                required
+                minLength={2}
+                maxLength={60}
+                disabled={submitting}
+                value={form.name}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, name: e.target.value }))
+                }
+                placeholder="Como podemos chamar você?"
+              />
+            </label>
+
+            <label>
+              Sua nota
+              <Stars
+                interactive={!submitting}
+                value={form.rating}
+                onChange={(rating) => setForm((prev) => ({ ...prev, rating }))}
+                size={27}
+              />
+            </label>
+
+            <label className="full-field">
+              Seu comentário
+              <textarea
+                required
+                minLength={5}
+                maxLength={700}
+                rows={3}
+                disabled={submitting}
+                value={form.comment}
+                onChange={(e) =>
+                  setForm((prev) => ({ ...prev, comment: e.target.value }))
+                }
+                placeholder="Conte como foi sua experiência..."
+              />
+            </label>
+
+            <div className="full-field review-upload-box">
+              <label htmlFor="review-media-input">
+                Foto ou vídeo (opcional — até 20 MB)
+              </label>
+              <input
+                ref={fileInputRef}
+                id="review-media-input"
+                type="file"
+                accept="image/*,video/*"
+                disabled={submitting}
+                onChange={handleFileChange}
+              />
+
+              {mediaPreview && (
+                <div className="review-preview">
+                  {mediaPreview.kind === 'image' ? (
+                    <img src={mediaPreview.url} alt="Prévia da foto selecionada" />
+                  ) : (
+                    <video src={mediaPreview.url} controls />
+                  )}
+                  <button
+                    type="button"
+                    className="button button-ghost"
+                    onClick={clearMedia}
+                    disabled={submitting}
+                  >
+                    Remover mídia
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="form-bottom">
+              <span className="form-feedback" role="status" aria-live="polite">
+                {feedback}
+              </span>
+              <button
+                className="button button-primary"
+                type="submit"
+                disabled={submitting}
+              >
+                {submitting ? 'Enviando...' : 'Enviar avaliação'}{' '}
+                <Send size={17} />
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function QuoteCtaSection() {
+  const [quote, setQuote] = useState({
+    service: 'Viagens executivas',
+    origin: '',
+    destination: '',
+    date: '',
+  });
+
+  function handleQuickRoute(destination) {
+    setQuote((prev) => ({ ...prev, destination }));
+  }
+
+  function handleQuoteSubmit(event) {
+    event.preventDefault();
+    const parts = [
+      'Olá! Gostaria de solicitar um orçamento com a Song Transportes.',
+      `Serviço: ${quote.service}`,
+      quote.origin.trim() ? `Origem: ${quote.origin.trim()}` : null,
+      quote.destination.trim() ? `Destino: ${quote.destination.trim()}` : null,
+      quote.date ? `Data prevista: ${quote.date}` : null,
+    ].filter(Boolean);
+
+    window.open(getWhatsappUrl(parts.join('\n')), '_blank', 'noopener,noreferrer');
+  }
+
+  return (
+    <section className="contact-cta" id="contato">
+      <div className="container quote-grid">
+        <div className="contact-inner">
+          <span className="eyebrow">
+            <span /> ORÇAMENTO RÁPIDO
+          </span>
+          <h2>
+            Seu próximo destino começa <em>aqui.</em>
+          </h2>
+          <p>
+            Preencha os dados ou escolha um destino frequente para abrir o
+            WhatsApp com a mensagem pronta.
+          </p>
+
+          <div className="quick-routes" aria-label="Destinos frequentes">
+            <span className="quick-routes-label">
+              <Route size={14} /> Destinos comuns:
+            </span>
+            <div className="quick-routes-chips">
+              {QUICK_ROUTES.map((route) => (
+                <button
+                  key={route.label}
+                  type="button"
+                  className={`route-chip ${quote.destination === route.destination ? 'active' : ''}`}
+                  onClick={() => handleQuickRoute(route.destination)}
+                >
+                  {route.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <form className="quote-box" onSubmit={handleQuoteSubmit}>
+          <div className="quote-fields">
+            <label>
+              Tipo de serviço
+              <select
+                value={quote.service}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, service: e.target.value }))
+                }
+              >
+                <option value="Viagens executivas">Viagens executivas</option>
+                <option value="Viagens particulares">Viagens particulares</option>
+                <option value="Documentos e malotes">Documentos e malotes</option>
+              </select>
+            </label>
+
+            <label>
+              Data prevista
+              <input
+                type="date"
+                value={quote.date}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, date: e.target.value }))
+                }
+              />
+            </label>
+
+            <label>
+              Origem
+              <input
+                type="text"
+                maxLength={80}
+                value={quote.origin}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, origin: e.target.value }))
+                }
+                placeholder="Ex.: Jundiaí, Campinas..."
+              />
+            </label>
+
+            <label>
+              Destino
+              <input
+                type="text"
+                maxLength={80}
+                value={quote.destination}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, destination: e.target.value }))
+                }
+                placeholder="Ex.: Viracopos, São Paulo..."
+              />
+            </label>
+          </div>
+
+          <button className="button button-primary button-light quote-submit" type="submit">
+            <MessageCircle size={19} />
+            Enviar orçamento no WhatsApp
+            <ArrowRight size={18} />
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="footer">
+      <div className="container footer-grid">
+        <div className="footer-brand">
+          <Brand footer />
+          <p>
+            Movendo seu mundo com segurança, conforto, agilidade e compromisso.
+          </p>
+        </div>
+
+        <div className="footer-col">
+          <h4>CONTATO</h4>
+          <a
+            href={getWhatsappUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <MessageCircle size={17} /> {CONTACT.formattedPhone}
+          </a>
+          <a href={`mailto:${CONTACT.email}`}>
+            <Mail size={17} /> {CONTACT.email}
+          </a>
+        </div>
+
+        <div className="footer-col">
+          <h4>ATENDIMENTO</h4>
+          <span>
+            <MapPin size={17} /> {CONTACT.region}
+          </span>
+          <a href="#servicos">
+            Conheça nossos serviços <ArrowRight size={15} />
+          </a>
+        </div>
+      </div>
+
+      <div className="container footer-bottom">
+        <span>
+          © {new Date().getFullYear()} Song Transportes. Todos os direitos
+          reservados.
+        </span>
+        <a href="#inicio">Voltar ao topo ↑</a>
+      </div>
+    </footer>
+  );
+}
+
+export default function App() {
+  return (
+    <>
+      <Header />
+      <main>
+        <Hero />
+        <ServicesSection />
+        <AboutSection />
+        <BenefitsSection />
+        <FaqSection />
+        <ReviewsSection />
+        <QuoteCtaSection />
+      </main>
+      <Footer />
+
+      <a
+        className="floating-whatsapp"
+        href={getWhatsappUrl()}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Fale pelo WhatsApp"
+      >
+        <MessageCircle size={26} />
+      </a>
+    </>
+  );
+}

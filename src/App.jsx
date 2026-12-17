@@ -140,12 +140,11 @@ function Brand({ footer = false }) {
       href="#inicio"
       aria-label="Song Transportes - início"
     >
-      <span className="brand-mark">
-        S<span>›</span>
-      </span>
-      <span className="brand-name">
-        SONG<small>TRANSPORTES</small>
-      </span>
+      <img
+        src="/images/logo-song.png"
+        alt="Song Transportes"
+        className="brand-logo-img"
+      />
     </a>
   );
 }

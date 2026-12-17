@@ -10,7 +10,7 @@
   --bg-card: #121b14;
   --bg-input: #080d09;
 
-  --green: #39e84d;
+  --green: #25bf37;
   --green-bright: #55f568;
   --green-dark: #13a82a;
   --green-soft: rgba(57, 232, 77, 0.11);
@@ -1316,7 +1316,16 @@ h2 em {
 .brand-footer .brand-name small {
   font-size: 15px;
 }
+.brand-logo-img {
+  height: 60px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
 
+.brand-footer .brand-logo-img {
+  height: 56px;
+}
 .footer-brand p {
   font-size: 12px;
   color: #879288;

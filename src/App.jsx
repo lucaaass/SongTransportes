@@ -42,6 +42,13 @@ const getWhatsappUrl = (
   message = 'Olá! Gostaria de solicitar um orçamento com a Song Transportes.'
 ) => `https://wa.me/${CONTACT.phone}?text=${encodeURIComponent(message)}`;
 
+function formatDateBR(isoDate) {
+  if (!isoDate) return null;
+  const [year, month, day] = isoDate.split('-');
+  if (!year || !month || !day) return isoDate;
+  return `${day}/${month}/${year}`;
+}
+
 const NAV_ITEMS = [
   { label: 'Início', href: '#inicio' },
   { label: 'Serviços', href: '#servicos' },
@@ -243,11 +250,11 @@ function Hero() {
           <h1>
             Seu destino,
             <br />
-            <em>nossa responsabilidade.</em>
+            <em>Nossa Responsabilidade.</em>
           </h1>
 
           <p>
-            Traslados executivos, viagens particulares e entregas com conforto,
+            Traslados executivos, viagens particulares e logística de entregas, com compromisso,
             segurança e pontualidade em todo o interior de São Paulo.
           </p>
 
@@ -380,12 +387,11 @@ function AboutSection() {
       <div className="container about-grid">
         <div className="about-art">
           <div className="about-ring">
-            <span className="brand-mark">
-              S<span>›</span>
-            </span>
-            <strong>
-              SONG<small>TRANSPORTES</small>
-            </strong>
+            <img
+              src="/images/logo-song.png"
+              alt="Song Transportes"
+              className="about-logo-img"
+            />
           </div>
           <div className="about-stamp">
             SEU CAMINHO
@@ -512,6 +518,7 @@ function ReviewsSection() {
   const [form, setForm] = useState({ name: '', rating: 5, comment: '' });
   const [mediaFile, setMediaFile] = useState(null);
   const [mediaPreview, setMediaPreview] = useState(null);
+  const [lightboxImage, setLightboxImage] = useState(null);
   const [feedback, setFeedback] = useState('');
   const [showAll, setShowAll] = useState(false);
   const fileInputRef = useRef(null);
@@ -560,6 +567,19 @@ function ReviewsSection() {
 
     return () => URL.revokeObjectURL(url);
   }, [mediaFile]);
+
+  useEffect(() => {
+    if (!lightboxImage) return;
+
+    function handleKeyDown(event) {
+      if (event.key === 'Escape') {
+        setLightboxImage(null);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [lightboxImage]);
 
   const average = useMemo(() => {
     if (!reviews.length) return 0;
@@ -728,7 +748,14 @@ function ReviewsSection() {
                         <img
                           src={review.media_url}
                           alt={`Foto enviada por ${review.name}`}
+                          className="review-media-img"
                           loading="lazy"
+                          onClick={() =>
+                            setLightboxImage({
+                              src: review.media_url,
+                              alt: `Foto enviada por ${review.name}`,
+                            })
+                          }
                         />
                       </div>
                     )}
@@ -878,6 +905,31 @@ function ReviewsSection() {
           </form>
         </div>
       </div>
+
+      {lightboxImage && (
+        <div
+          className="lightbox-overlay"
+          onClick={() => setLightboxImage(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Visualização ampliada da foto"
+        >
+          <button
+            type="button"
+            className="lightbox-close"
+            onClick={() => setLightboxImage(null)}
+            aria-label="Fechar foto ampliada"
+          >
+            <X size={22} />
+          </button>
+          <img
+            src={lightboxImage.src}
+            alt={lightboxImage.alt}
+            className="lightbox-img"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </section>
   );
 }
@@ -888,6 +940,9 @@ function QuoteCtaSection() {
     origin: '',
     destination: '',
     date: '',
+    time: '',
+    passengers: '1 passageiro',
+    luggage: 'Sem malas',
   });
 
   function handleQuickRoute(destination) {
@@ -896,12 +951,17 @@ function QuoteCtaSection() {
 
   function handleQuoteSubmit(event) {
     event.preventDefault();
+    const formattedDate = formatDateBR(quote.date);
+
     const parts = [
       'Olá! Gostaria de solicitar um orçamento com a Song Transportes.',
       `Serviço: ${quote.service}`,
-      quote.origin.trim() ? `Origem: ${quote.origin.trim()}` : null,
-      quote.destination.trim() ? `Destino: ${quote.destination.trim()}` : null,
-      quote.date ? `Data prevista: ${quote.date}` : null,
+      `Origem: ${quote.origin.trim()}`,
+      `Destino: ${quote.destination.trim()}`,
+      formattedDate ? `Data prevista: ${formattedDate}` : null,
+      quote.time ? `Horário previsto: ${quote.time}` : null,
+      `Passageiros: ${quote.passengers}`,
+      `Malas: ${quote.luggage}`,
     ].filter(Boolean);
 
     window.open(getWhatsappUrl(parts.join('\n')), '_blank', 'noopener,noreferrer');
@@ -969,9 +1029,10 @@ function QuoteCtaSection() {
             </label>
 
             <label>
-              Origem
+              Origem *
               <input
                 type="text"
+                required
                 maxLength={80}
                 value={quote.origin}
                 onChange={(e) =>
@@ -982,9 +1043,10 @@ function QuoteCtaSection() {
             </label>
 
             <label>
-              Destino
+              Destino *
               <input
                 type="text"
+                required
                 maxLength={80}
                 value={quote.destination}
                 onChange={(e) =>
@@ -992,6 +1054,48 @@ function QuoteCtaSection() {
                 }
                 placeholder="Ex.: Viracopos, São Paulo..."
               />
+            </label>
+
+            <label>
+              Horário previsto
+              <input
+                type="time"
+                value={quote.time}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, time: e.target.value }))
+                }
+              />
+            </label>
+
+            <label>
+              Passageiros
+              <select
+                value={quote.passengers}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, passengers: e.target.value }))
+                }
+              >
+                <option value="1 passageiro">1 passageiro</option>
+                <option value="2 passageiros">2 passageiros</option>
+                <option value="3 passageiros">3 passageiros</option>
+                <option value="4 passageiros">4 passageiros</option>
+              </select>
+            </label>
+
+            <label className="full-field">
+              Malas / volumes
+              <select
+                value={quote.luggage}
+                onChange={(e) =>
+                  setQuote((prev) => ({ ...prev, luggage: e.target.value }))
+                }
+              >
+                <option value="Sem malas">Sem malas</option>
+                <option value="1 mala">1 mala</option>
+                <option value="2 malas">2 malas</option>
+                <option value="3 malas">3 malas</option>
+                <option value="4 ou mais malas">4 ou mais malas</option>
+              </select>
             </label>
           </div>
 
@@ -1067,13 +1171,12 @@ export default function App() {
         <QuoteCtaSection />
       </main>
       <Footer />
-
       <a
-        className="floating-whatsapp"
         href={getWhatsappUrl()}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Fale pelo WhatsApp"
+        className="floating-whatsapp"
+        aria-label="Falar com a Song Transportes no WhatsApp"
       >
         <MessageCircle size={26} />
       </a>

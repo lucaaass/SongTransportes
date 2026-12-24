@@ -75,7 +75,7 @@ const SERVICES = [
     imageAlt: 'Sedã executivo preto próximo ao aeroporto ao entardecer',
     title: 'Viagens executivas',
     text: 'Traslados com conforto, pontualidade e discrição para reuniões, eventos e voos.',
-    tag: 'Aeroporto de Viracopos',
+    tag: 'Aeroporto de Viracopos, Guarulhos e Congonhas',
   },
   {
     icon: CarFront,
@@ -91,7 +91,7 @@ const SERVICES = [
     imageAlt: 'Documentos corporativos e malote em interior executivo',
     title: 'Documentos e malotes',
     text: 'Coleta e entrega de documentos, contratos e volumes com responsabilidade e agilidade.',
-    tag: 'Agilidade e atenção',
+    tag: 'Compromisso e agilidade ',
   },
   {
     icon: Package,
@@ -554,7 +554,7 @@ function BenefitsSection() {
             <span /> NOSSO COMPROMISSO
           </span>
           <h2>
-            Por que escolher a <em>Song?</em>
+            Por que escolher a <em>Song Transportes?</em>
           </h2>
         </div>
 

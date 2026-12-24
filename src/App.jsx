@@ -19,6 +19,8 @@ import {
   Send,
   Sparkles,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Route,
 } from 'lucide-react';
 
@@ -34,6 +36,7 @@ const MEDIA = {
   heroExecutive: '/images/hero-executivo.jpg',
   privateTravel: '/images/viagem-particular.jpg',
   documentsCourier: '/images/documentos-malotes.jpg',
+  transportCargas: '/images/transportes-cargas.jpg',
 };
 
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024; // 20 MB
@@ -89,6 +92,14 @@ const SERVICES = [
     title: 'Documentos e malotes',
     text: 'Coleta e entrega de documentos, contratos e volumes com responsabilidade e agilidade.',
     tag: 'Agilidade e atenção',
+  },
+  {
+    icon: Package,
+    image: MEDIA.transportCargas,
+    imageAlt: 'Transportes de cargas Jundiaí e região',
+    title: 'Transporte de cargas e fretes',
+    text: 'Soluções de transportes de cargas, fretes e entregas para atender às suas necessidades, com responsabilidade e segurança.',
+    tag: 'Responsabilidade e segurança',
   },
 ];
 
@@ -322,23 +333,108 @@ function Hero() {
 }
 
 function ServicesSection() {
+  const trackRef = useRef(null);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  function scrollToIndex(index) {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const cards = track.querySelectorAll('.service-card');
+    if (!cards.length) return;
+
+    const safeIndex = (index + cards.length) % cards.length;
+    const target = cards[safeIndex];
+
+    if (target) {
+      track.scrollTo({
+        left: target.offsetLeft - track.offsetLeft,
+        behavior: 'smooth',
+      });
+      setActiveIndex(safeIndex);
+    }
+  }
+
+  // Autoplay: troca de slide a cada 4 segundos
+  useEffect(() => {
+    if (isPaused) return;
+
+    const interval = setInterval(() => {
+      scrollToIndex(activeIndex + 1);
+    }, 4000);
+
+    return () => clearInterval(interval);
+  }, [activeIndex, isPaused]);
+
+  function handleScroll() {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const cards = Array.from(track.querySelectorAll('.service-card'));
+    const trackLeft = track.scrollLeft + track.offsetLeft;
+
+    let closestIndex = 0;
+    let minDistance = Infinity;
+
+    cards.forEach((card, index) => {
+      const distance = Math.abs(card.offsetLeft - trackLeft);
+      if (distance < minDistance) {
+        minDistance = distance;
+        closestIndex = index;
+      }
+    });
+
+    setActiveIndex(closestIndex);
+  }
+
   return (
-    <section className="section services-section" id="servicos">
+    <section
+      className="section services-section"
+      id="servicos"
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
+    >
       <div className="container">
-        <div className="section-heading">
-          <span className="eyebrow">
-            <span /> COMO PODEMOS AJUDAR
-          </span>
-          <h2>
-            Nossos <em>serviços</em>
-          </h2>
-          <p>
-            Soluções de mobilidade e transporte pensadas para acompanhar a sua
-            rotina.
-          </p>
+        <div className="services-top-row">
+          <div className="section-heading">
+            <span className="eyebrow">
+              <span /> COMO PODEMOS AJUDAR
+            </span>
+            <h2>
+              Nossos <em>serviços</em>
+            </h2>
+            <p>
+              Soluções de mobilidade e transporte pensadas para acompanhar a sua
+              rotina.
+            </p>
+          </div>
+
+          <div className="carousel-controls" aria-label="Controles do carrossel">
+            <button
+              type="button"
+              className="carousel-btn"
+              onClick={() => scrollToIndex(activeIndex - 1)}
+              aria-label="Serviço anterior"
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <button
+              type="button"
+              className="carousel-btn"
+              onClick={() => scrollToIndex(activeIndex + 1)}
+              aria-label="Próximo serviço"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
         </div>
 
-        <div className="service-grid">
+        <div
+          className="service-carousel-track"
+          ref={trackRef}
+          onScroll={handleScroll}
+        >
           {SERVICES.map(
             ({ icon: Icon, image, imageAlt, title, text, tag }, index) => (
               <article className="service-card" key={title}>
@@ -376,6 +472,20 @@ function ServicesSection() {
             )
           )}
         </div>
+
+        <div className="carousel-dots" role="tablist" aria-label="Ir para serviço">
+          {SERVICES.map((service, index) => (
+            <button
+              key={service.title}
+              type="button"
+              role="tab"
+              aria-selected={activeIndex === index}
+              aria-label={`Ir para ${service.title}`}
+              className={`carousel-dot ${activeIndex === index ? 'active' : ''}`}
+              onClick={() => scrollToIndex(index)}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -386,17 +496,12 @@ function AboutSection() {
     <section className="about-section" id="sobre">
       <div className="container about-grid">
         <div className="about-art">
-          <div className="about-ring">
+          <div className="about-logo-stage">
             <img
               src="/images/logo-song.png"
               alt="Song Transportes"
               className="about-logo-img"
             />
-          </div>
-          <div className="about-stamp">
-            SEU CAMINHO
-            <br />
-            <b>EM BOAS MÃOS</b>
           </div>
         </div>
 
@@ -404,34 +509,42 @@ function AboutSection() {
           <span className="eyebrow">
             <span /> SOBRE A SONG
           </span>
+
           <h2>
-            Movendo seu mundo com <em>segurança.</em>
+            Seu destino, <em>Nossa Responsabilidade.</em>
           </h2>
-          <p>
-            A Song Transportes trabalha para entregar uma experiência de
-            deslocamento confiável, confortável e pontual. Cada trajeto é
-            planejado com atenção aos detalhes e respeito ao compromisso firmado
-            com você.
+
+          <p className="about-lead">
+            A Song Transportes, fundada em 2026, nasceu para conectar pessoas,
+            transportar cargas e oferecer soluções de transporte com segurança,
+            compromisso e confiança em todo o interior de São Paulo.
           </p>
-          <p>
-            Atendemos viagens executivas, deslocamentos particulares e entregas
-            de documentos e malotes em todo o interior de São Paulo, com
-            orçamentos e agendamentos ágeis pelo WhatsApp.
+
+          <p className="about-body">
+            Atendemos viagens executivas, deslocamentos particulares, traslados
+            para aeroportos, entregas de documentos e malotes e transporte de
+            cargas, com orçamentos e agendamentos ágeis pelo WhatsApp.
           </p>
-          <a
-            className="button button-outline"
-            href={getWhatsappUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Fale com a Song <ArrowRight size={18} />
-          </a>
+
+          <div className="about-actions">
+            <a
+              className="button button-primary"
+              href={getWhatsappUrl()}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Fale com a Song <ArrowRight size={18} />
+            </a>
+
+            <a className="button button-outline" href="#contato">
+              Solicitar orçamento
+            </a>
+          </div>
         </div>
       </div>
     </section>
   );
 }
-
 function BenefitsSection() {
   return (
     <section className="benefits-section">
@@ -1014,6 +1127,9 @@ function QuoteCtaSection() {
                 <option value="Viagens executivas">Viagens executivas</option>
                 <option value="Viagens particulares">Viagens particulares</option>
                 <option value="Documentos e malotes">Documentos e malotes</option>
+                <option value="Transporte de cargas e fretes">
+                  Transporte de cargas e fretes
+                </option>
               </select>
             </label>
 
@@ -1052,7 +1168,7 @@ function QuoteCtaSection() {
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, destination: e.target.value }))
                 }
-                placeholder="Ex.: Viracopos, São Paulo..."
+                placeholder="Ex.: Viracopos, GRU, São Paulo..."
               />
             </label>
 
@@ -1068,48 +1184,38 @@ function QuoteCtaSection() {
             </label>
 
             <label>
-              Passageiros
-              <select
+              Passageiros / volume
+              <input
+                type="text"
+                maxLength={50}
                 value={quote.passengers}
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, passengers: e.target.value }))
                 }
-              >
-                <option value="1 passageiro">1 passageiro</option>
-                <option value="2 passageiros">2 passageiros</option>
-                <option value="3 passageiros">3 passageiros</option>
-                <option value="4 passageiros">4 passageiros</option>
-              </select>
+              />
             </label>
 
             <label className="full-field">
-              Malas / volumes
-              <select
+              Bagagem ou observações
+              <input
+                type="text"
+                maxLength={100}
                 value={quote.luggage}
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, luggage: e.target.value }))
                 }
-              >
-                <option value="Sem malas">Sem malas</option>
-                <option value="1 mala">1 mala</option>
-                <option value="2 malas">2 malas</option>
-                <option value="3 malas">3 malas</option>
-                <option value="4 ou mais malas">4 ou mais malas</option>
-              </select>
+              />
             </label>
           </div>
 
-          <button className="button button-primary button-light quote-submit" type="submit">
-            <MessageCircle size={19} />
-            Enviar orçamento no WhatsApp
-            <ArrowRight size={18} />
+          <button className="button button-primary" type="submit">
+            <MessageCircle size={18} /> Solicitar pelo WhatsApp
           </button>
         </form>
       </div>
     </section>
   );
 }
-
 function Footer() {
   return (
     <footer className="footer">
@@ -1117,8 +1223,18 @@ function Footer() {
         <div className="footer-brand">
           <Brand footer />
           <p>
-            Movendo seu mundo com segurança, conforto, agilidade e compromisso.
+            Transporte executivo, viagens particulares, malotes e cargas no{' '}
+            {CONTACT.region}.
           </p>
+        </div>
+
+        <div className="footer-col">
+          <h4>NAVEGAÇÃO</h4>
+          {NAV_ITEMS.map(({ label, href }) => (
+            <a key={href} href={href}>
+              {label}
+            </a>
+          ))}
         </div>
 
         <div className="footer-col">
@@ -1128,30 +1244,20 @@ function Footer() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <MessageCircle size={17} /> {CONTACT.formattedPhone}
+            <MessageCircle size={16} /> {CONTACT.formattedPhone}
           </a>
           <a href={`mailto:${CONTACT.email}`}>
-            <Mail size={17} /> {CONTACT.email}
+            <Mail size={16} /> {CONTACT.email}
           </a>
-        </div>
-
-        <div className="footer-col">
-          <h4>ATENDIMENTO</h4>
           <span>
-            <MapPin size={17} /> {CONTACT.region}
+            <MapPin size={16} /> {CONTACT.region}
           </span>
-          <a href="#servicos">
-            Conheça nossos serviços <ArrowRight size={15} />
-          </a>
         </div>
       </div>
 
       <div className="container footer-bottom">
-        <span>
-          © {new Date().getFullYear()} Song Transportes. Todos os direitos
-          reservados.
-        </span>
-        <a href="#inicio">Voltar ao topo ↑</a>
+        <span>© {new Date().getFullYear()} Song Transportes. Todos os direitos reservados.</span>
+        <a href="#inicio">Voltar ao topo</a>
       </div>
     </footer>
   );
@@ -1171,15 +1277,6 @@ export default function App() {
         <QuoteCtaSection />
       </main>
       <Footer />
-      <a
-        href={getWhatsappUrl()}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="floating-whatsapp"
-        aria-label="Falar com a Song Transportes no WhatsApp"
-      >
-        <MessageCircle size={26} />
-      </a>
     </>
   );
 }

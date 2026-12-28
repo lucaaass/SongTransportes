@@ -1,8 +1,12 @@
 import { supabase } from './lib/supabase';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AdminPage from './Admin';
+import SiteHeader from './components/SiteHeader';
+import { DayPicker } from 'react-day-picker';
+import { ptBR } from 'date-fns/locale';
+import 'react-day-picker/style.css';
 import {
   ArrowRight,
-  Menu,
   X,
   Plane,
   CarFront,
@@ -22,6 +26,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Route,
+  Calendar as CalendarIcon,
 } from 'lucide-react';
 
 // --- CONFIGURAÇÃO E DADOS ---
@@ -52,14 +57,13 @@ function formatDateBR(isoDate) {
   return `${day}/${month}/${year}`;
 }
 
-const NAV_ITEMS = [
-  { label: 'Início', href: '#inicio' },
-  { label: 'Serviços', href: '#servicos' },
-  { label: 'Sobre nós', href: '#sobre' },
-  { label: 'FAQ', href: '#faq' },
-  { label: 'Avaliações', href: '#avaliacoes' },
-  { label: 'Contato', href: '#contato' },
-];
+function toIsoDate(day) {
+  return [
+    day.getFullYear(),
+    String(day.getMonth() + 1).padStart(2, '0'),
+    String(day.getDate()).padStart(2, '0'),
+  ].join('-');
+}
 
 const QUICK_ROUTES = [
   { label: 'Aeroporto de Viracopos', destination: 'Aeroporto de Viracopos (VCP)' },
@@ -91,7 +95,7 @@ const SERVICES = [
     imageAlt: 'Documentos corporativos e malote em interior executivo',
     title: 'Documentos e malotes',
     text: 'Coleta e entrega de documentos, contratos e volumes com responsabilidade e agilidade.',
-    tag: 'Compromisso e agilidade ',
+    tag: 'Compromisso e agilidade',
   },
   {
     icon: Package,
@@ -195,55 +199,6 @@ function Stars({ value = 5, size = 18, interactive = false, onChange }) {
         );
       })}
     </div>
-  );
-}
-
-function Header() {
-  const [menuOpen, setMenuOpen] = useState(false);
-
-  return (
-    <header className="header">
-      <div className="container nav-wrap">
-        <Brand />
-
-        <button
-          type="button"
-          className="mobile-toggle"
-          onClick={() => setMenuOpen((prev) => !prev)}
-          aria-expanded={menuOpen}
-          aria-controls="main-nav"
-          aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
-        >
-          {menuOpen ? <X size={22} /> : <Menu size={22} />}
-        </button>
-
-        <nav id="main-nav" className={menuOpen ? 'nav open' : 'nav'}>
-          {NAV_ITEMS.map(({ label, href }) => (
-            <a key={href} href={href} onClick={() => setMenuOpen(false)}>
-              {label}
-            </a>
-          ))}
-          <a
-            className="nav-cta"
-            href={getWhatsappUrl()}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <MessageCircle size={17} /> Orçamento
-          </a>
-        </nav>
-
-        <a
-          className="header-phone"
-          href={getWhatsappUrl()}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <MessageCircle size={18} />
-          <span>{CONTACT.formattedPhone}</span>
-        </a>
-      </div>
-    </header>
   );
 }
 
@@ -356,7 +311,6 @@ function ServicesSection() {
     }
   }
 
-  // Autoplay: troca de slide a cada 4 segundos
   useEffect(() => {
     if (isPaused) return;
 
@@ -545,6 +499,7 @@ function AboutSection() {
     </section>
   );
 }
+
 function BenefitsSection() {
   return (
     <section className="benefits-section">
@@ -1057,6 +1012,44 @@ function QuoteCtaSection() {
     passengers: '1 passageiro',
     luggage: 'Sem malas',
   });
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const datePickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+
+    function handleOutsideClick(event) {
+      if (
+        datePickerRef.current &&
+        !datePickerRef.current.contains(event.target)
+      ) {
+        setCalendarOpen(false);
+      }
+    }
+
+    function handleEscape(event) {
+      if (event.key === 'Escape') {
+        setCalendarOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [calendarOpen]);
+
+  const selectedDateObj = quote.date
+    ? new Date(`${quote.date}T12:00:00`)
+    : undefined;
+
+  const todayStart = useMemo(() => {
+    const now = new Date();
+    now.setHours(0, 0, 0, 0);
+    return now;
+  }, []);
 
   function handleQuickRoute(destination) {
     setQuote((prev) => ({ ...prev, destination }));
@@ -1133,16 +1126,61 @@ function QuoteCtaSection() {
               </select>
             </label>
 
-            <label>
-              Data prevista
-              <input
-                type="date"
-                value={quote.date}
-                onChange={(e) =>
-                  setQuote((prev) => ({ ...prev, date: e.target.value }))
-                }
-              />
-            </label>
+            <div className="date-picker-wrapper" ref={datePickerRef}>
+              <label>
+                Data prevista
+                <button
+                  type="button"
+                  className={`date-picker-trigger ${calendarOpen ? 'is-open' : ''}`}
+                  aria-expanded={calendarOpen}
+                  onClick={() => setCalendarOpen((prev) => !prev)}
+                >
+                  <span className="date-picker-left">
+                    <CalendarIcon size={17} className="date-picker-icon" />
+                    <span className={quote.date ? 'has-value' : 'placeholder'}>
+                      {formatDateBR(quote.date) || 'Escolher no calendário'}
+                    </span>
+                  </span>
+                  <span className="date-picker-badge">
+                    <ChevronDown
+                      size={16}
+                      className={`date-picker-chevron ${calendarOpen ? 'rotated' : ''}`}
+                    />
+                  </span>
+                </button>
+              </label>
+
+              {calendarOpen && (
+                <div className="date-popover">
+                  <div className="date-popover-header">
+                    <span>Selecione a data da viagem</span>
+                  </div>
+                  <DayPicker
+                    mode="single"
+                    locale={ptBR}
+                    selected={selectedDateObj}
+                    disabled={{ before: todayStart }}
+                    onSelect={(day) => {
+                      if (!day) return;
+                      setQuote((prev) => ({ ...prev, date: toIsoDate(day) }));
+                      setCalendarOpen(false);
+                    }}
+                  />
+                  {quote.date && (
+                    <button
+                      type="button"
+                      className="date-clear-btn"
+                      onClick={() => {
+                        setQuote((prev) => ({ ...prev, date: '' }));
+                        setCalendarOpen(false);
+                      }}
+                    >
+                      Limpar data
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
 
             <label>
               Origem *
@@ -1168,7 +1206,7 @@ function QuoteCtaSection() {
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, destination: e.target.value }))
                 }
-                placeholder="Ex.: Viracopos, GRU, São Paulo..."
+                placeholder="Ex.: Viracopos, São Paulo..."
               />
             </label>
 
@@ -1184,38 +1222,48 @@ function QuoteCtaSection() {
             </label>
 
             <label>
-              Passageiros / volume
-              <input
-                type="text"
-                maxLength={50}
+              Passageiros
+              <select
                 value={quote.passengers}
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, passengers: e.target.value }))
                 }
-              />
+              >
+                <option value="1 passageiro">1 passageiro</option>
+                <option value="2 passageiros">2 passageiros</option>
+                <option value="3 passageiros">3 passageiros</option>
+                <option value="4 passageiros">4 passageiros</option>
+              </select>
             </label>
 
             <label className="full-field">
-              Bagagem ou observações
-              <input
-                type="text"
-                maxLength={100}
+              Malas / volumes
+              <select
                 value={quote.luggage}
                 onChange={(e) =>
                   setQuote((prev) => ({ ...prev, luggage: e.target.value }))
                 }
-              />
+              >
+                <option value="Sem malas">Sem malas</option>
+                <option value="1 mala">1 mala</option>
+                <option value="2 malas">2 malas</option>
+                <option value="3 malas">3 malas</option>
+                <option value="4 ou mais malas">4 ou mais malas</option>
+              </select>
             </label>
           </div>
 
-          <button className="button button-primary" type="submit">
-            <MessageCircle size={18} /> Solicitar pelo WhatsApp
+          <button className="button button-primary button-light quote-submit" type="submit">
+            <MessageCircle size={19} />
+            Enviar orçamento no WhatsApp
+            <ArrowRight size={18} />
           </button>
         </form>
       </div>
     </section>
   );
 }
+
 function Footer() {
   return (
     <footer className="footer">
@@ -1223,18 +1271,8 @@ function Footer() {
         <div className="footer-brand">
           <Brand footer />
           <p>
-            Transporte executivo, viagens particulares, malotes e cargas no{' '}
-            {CONTACT.region}.
+            Movendo seu mundo com segurança, conforto, agilidade e compromisso.
           </p>
-        </div>
-
-        <div className="footer-col">
-          <h4>NAVEGAÇÃO</h4>
-          {NAV_ITEMS.map(({ label, href }) => (
-            <a key={href} href={href}>
-              {label}
-            </a>
-          ))}
         </div>
 
         <div className="footer-col">
@@ -1244,29 +1282,43 @@ function Footer() {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <MessageCircle size={16} /> {CONTACT.formattedPhone}
+            <MessageCircle size={17} /> {CONTACT.formattedPhone}
           </a>
           <a href={`mailto:${CONTACT.email}`}>
-            <Mail size={16} /> {CONTACT.email}
+            <Mail size={17} /> {CONTACT.email}
           </a>
+        </div>
+
+        <div className="footer-col">
+          <h4>ATENDIMENTO</h4>
           <span>
-            <MapPin size={16} /> {CONTACT.region}
+            <MapPin size={17} /> {CONTACT.region}
           </span>
+          <a href="#servicos">
+            Conheça nossos serviços <ArrowRight size={15} />
+          </a>
         </div>
       </div>
 
       <div className="container footer-bottom">
-        <span>© {new Date().getFullYear()} Song Transportes. Todos os direitos reservados.</span>
-        <a href="#inicio">Voltar ao topo</a>
+        <span>
+          © {new Date().getFullYear()} Song Transportes. Todos os direitos
+          reservados.
+        </span>
+        <a href="#inicio">Voltar ao topo ↑</a>
       </div>
     </footer>
   );
 }
 
 export default function App() {
+  if (window.location.pathname.startsWith('/admin')) {
+    return <AdminPage />;
+  }
+
   return (
     <>
-      <Header />
+      <SiteHeader isAdminPage={false} />
       <main>
         <Hero />
         <ServicesSection />
@@ -1277,6 +1329,15 @@ export default function App() {
         <QuoteCtaSection />
       </main>
       <Footer />
+      <a
+        href={getWhatsappUrl()}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="floating-whatsapp"
+        aria-label="Falar com a Song Transportes no WhatsApp"
+      >
+        <MessageCircle size={26} />
+      </a>
     </>
   );
 }

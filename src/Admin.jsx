@@ -205,14 +205,26 @@ export default function AdminPage() {
       return;
     }
 
-    upcomingBookings.forEach((b) => {
+    upcomingBookings.forEach(async (b) => {
       const key = `${b.id}-${b.scheduled_date}-${b.scheduled_time || ''}`;
       if (notifiedIdsRef.current.has(key)) return;
       notifiedIdsRef.current.add(key);
 
-      new Notification('Song Transportes — Agendamento próximo', {
-        body: `${b.customer_name} • ${b.origin} → ${b.destination} (${formatDateBR(b.scheduled_date)} às ${String(b.scheduled_time || '').slice(0, 5) || '—'})`,
-      });
+      const title = 'Song Transportes — Agendamento próximo';
+      const body = `${b.customer_name} • ${b.origin} → ${b.destination} (${formatDateBR(b.scheduled_date)} às ${String(b.scheduled_time || '').slice(0, 5) || '—'})`;
+
+      try {
+        if ('serviceWorker' in navigator) {
+          const registration = await navigator.serviceWorker.getRegistration();
+          if (registration) {
+            await registration.showNotification(title, { body });
+            return;
+          }
+        }
+        new Notification(title, { body });
+      } catch (err) {
+        console.warn('Notificação nativa não suportada neste dispositivo:', err);
+      }
     });
   }, [upcomingBookings, notifPermission]);
 
@@ -221,12 +233,18 @@ export default function AdminPage() {
       setFeedback('Erro: Este navegador não suporta notificações.');
       return;
     }
-    const permission = await Notification.requestPermission();
-    setNotifPermission(permission);
-    if (permission === 'granted') {
-      setFeedback('Notificações do navegador ativadas para agendamentos nas próximas 24h.');
-    } else {
-      setFeedback('Erro: Permissão de notificação negada ou bloqueada no navegador.');
+
+    try {
+      const permission = await Notification.requestPermission();
+      setNotifPermission(permission);
+      if (permission === 'granted') {
+        setFeedback('Notificações do navegador ativadas para agendamentos nas próximas 24h.');
+      } else {
+        setFeedback('Erro: Permissão de notificação negada ou bloqueada no navegador.');
+      }
+    } catch (err) {
+      console.warn('Falha ao pedir permissão de notificação:', err);
+      setFeedback('Alertas nativos não são suportados neste navegador mobile, mas o aviso de 24h continua visível na tela.');
     }
   }
 

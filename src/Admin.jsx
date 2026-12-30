@@ -10,6 +10,29 @@ const ALLOWED_ADMINS = new Set([
 
 const STATUS_OPTIONS = ['pendente', 'confirmado', 'concluido', 'cancelado'];
 
+const STATUS_STYLES = {
+  pendente: {
+    bg: 'rgba(234, 179, 8, 0.2)',
+    border: 'rgba(234, 179, 8, 0.65)',
+    text: '#fef08a',
+  },
+  confirmado: {
+    bg: 'rgba(34, 197, 94, 0.2)',
+    border: 'rgba(34, 197, 94, 0.65)',
+    text: '#bbf7d0',
+  },
+  concluido: {
+    bg: 'rgba(59, 130, 246, 0.2)',
+    border: 'rgba(59, 130, 246, 0.65)',
+    text: '#bfdbfe',
+  },
+  cancelado: {
+    bg: 'rgba(239, 68, 68, 0.2)',
+    border: 'rgba(239, 68, 68, 0.65)',
+    text: '#fecaca',
+  },
+};
+
 const SERVICE_OPTIONS = [
   'Viagens executivas',
   'Viagens particulares',
@@ -17,12 +40,24 @@ const SERVICE_OPTIONS = [
   'Transporte de cargas e fretes',
 ];
 
+const WEEKDAYS_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+
+const TIME_SLOTS = [
+  '06:00', '07:00', '08:00', '09:00', '10:00', '11:00',
+  '12:00', '13:00', '14:00', '15:00', '16:00', '17:00',
+  '18:00', '19:00', '20:00', '21:00', '22:00',
+];
+
 const INITIAL_BOOKING_FORM = {
   customer_name: '',
   customer_phone: '',
+  customer_cpf: '',
+  customer_email: '',
   service: SERVICE_OPTIONS[0],
   origin: '',
+  origin_number: '',
   destination: '',
+  destination_number: '',
   scheduled_date: '',
   scheduled_time: '',
   passengers: '1 passageiro',
@@ -33,8 +68,69 @@ const INITIAL_BOOKING_FORM = {
 
 const UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+function getStatusStyle(status) {
+  return STATUS_STYLES[status] || STATUS_STYLES.pendente;
+}
+
 function isAllowedEmail(email) {
   return ALLOWED_ADMINS.has((email || '').trim().toLowerCase());
+}
+
+function formatCpf(value) {
+  const digits = String(value || '').replace(/\D/g, '').slice(0, 11);
+  if (digits.length <= 3) return digits;
+  if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
+  if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
+  return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
+}
+
+function formatAddressWithNumber(address, number) {
+  const addr = String(address || '').trim();
+  const num = String(number || '').trim();
+  if (!addr) return '';
+  if (!num) return addr;
+  return `${addr}, nº ${num}`;
+}
+
+function toIsoDate(dateObj) {
+  return [
+    dateObj.getFullYear(),
+    String(dateObj.getMonth() + 1).padStart(2, '0'),
+    String(dateObj.getDate()).padStart(2, '0'),
+  ].join('-');
+}
+
+function getTodayIsoDate() {
+  return toIsoDate(new Date());
+}
+
+function getMonthStart(isoDate) {
+  const [y, m] = String(isoDate || getTodayIsoDate()).split('-').map(Number);
+  return new Date(y || 2026, (m || 1) - 1, 1);
+}
+
+function buildMonthCells(monthDate) {
+  const year = monthDate.getFullYear();
+  const month = monthDate.getMonth();
+  const firstDayWeekday = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  const cells = [];
+  for (let i = 0; i < firstDayWeekday; i += 1) {
+    cells.push(null);
+  }
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    const dt = new Date(year, month, day);
+    cells.push({
+      day,
+      iso: toIsoDate(dt),
+    });
+  }
+  return cells;
+}
+
+function normalizeTimeSlot(timeValue) {
+  return timeValue ? String(timeValue).slice(0, 5) : '';
 }
 
 function formatDateBR(isoDate) {
@@ -101,15 +197,50 @@ function openConfirmationWhatsapp(booking) {
   return true;
 }
 
+async function fetchViaCepAddress(cepValue) {
+  const digits = String(cepValue || '').replace(/\D/g, '').slice(0, 8);
+  const formatted =
+    digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+
+  if (digits.length !== 8) {
+    return { digits, formatted, address: null, notFound: false, error: false };
+  }
+
+  try {
+    const response = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+    const data = await response.json();
+    if (data.erro) {
+      return { digits, formatted, address: null, notFound: true, error: false };
+    }
+    const streetParts = [
+      data.logradouro,
+      data.bairro,
+      data.localidade && data.uf ? `${data.localidade} - ${data.uf}` : data.localidade,
+    ].filter(Boolean);
+    return {
+      digits,
+      formatted,
+      address: streetParts.join(', '),
+      notFound: false,
+      error: false,
+    };
+  } catch {
+    return { digits, formatted, address: null, notFound: false, error: true };
+  }
+}
+
 export default function AdminPage() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
+  const [currentPage, setCurrentPage] = useState(1);
+  const ITEMS_PER_PAGE = 8;
   const [feedback, setFeedback] = useState('');
 
   const [notifPermission, setNotifPermission] = useState(() =>
@@ -117,14 +248,30 @@ export default function AdminPage() {
   );
   const notifiedIdsRef = useRef(new Set());
 
+  const todayIso = getTodayIsoDate();
+  const [selectedCalendarDate, setSelectedCalendarDate] = useState(todayIso);
+  const [calendarMonth, setCalendarMonth] = useState(() => getMonthStart(todayIso));
+
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creatingBooking, setCreatingBooking] = useState(false);
-  const [newBooking, setNewBooking] = useState(INITIAL_BOOKING_FORM);
+  const [newBooking, setNewBooking] = useState({
+    ...INITIAL_BOOKING_FORM,
+    scheduled_date: todayIso,
+  });
+
+  const [originCep, setOriginCep] = useState('');
+  const [loadingOriginCep, setLoadingOriginCep] = useState(false);
+  const [destCep, setDestCep] = useState('');
+  const [loadingDestCep, setLoadingDestCep] = useState(false);
 
   const [editing, setEditing] = useState(null);
 
   const userEmail = session?.user?.email?.toLowerCase() || '';
   const isAdmin = Boolean(session && isAllowedEmail(userEmail));
+  const userMetadata = session?.user?.user_metadata || {};
+  const userName = userMetadata.full_name || userMetadata.name || session?.user?.email?.split('@')[0] || 'Administrador';
+  const userAvatar = userMetadata.avatar_url || userMetadata.picture || '';
+  const userInitials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
   const isErrorFeedback =
     feedback.toLowerCase().startsWith('erro') ||
     feedback.toLowerCase().startsWith('falha');
@@ -200,6 +347,47 @@ export default function AdminPage() {
     });
   }, [bookings]);
 
+  const bookingsByDate = useMemo(() => {
+    const map = new Map();
+    bookings.forEach((b) => {
+      if (!b.scheduled_date) return;
+      const list = map.get(b.scheduled_date) || [];
+      list.push(b);
+      map.set(b.scheduled_date, list);
+    });
+    map.forEach((list) => {
+      list.sort((a, b) =>
+        normalizeTimeSlot(a.scheduled_time).localeCompare(normalizeTimeSlot(b.scheduled_time))
+      );
+    });
+    return map;
+  }, [bookings]);
+
+  const monthCells = useMemo(() => buildMonthCells(calendarMonth), [calendarMonth]);
+  const monthLabel = useMemo(
+    () =>
+      calendarMonth.toLocaleDateString('pt-BR', {
+        month: 'long',
+        year: 'numeric',
+      }),
+    [calendarMonth]
+  );
+
+  const dayBookings = useMemo(
+    () => bookingsByDate.get(selectedCalendarDate) || [],
+    [bookingsByDate, selectedCalendarDate]
+  );
+
+  const bookedTimeMap = useMemo(() => {
+    const map = new Map();
+    dayBookings.forEach((b) => {
+      if (b.status === 'cancelado') return;
+      const slot = normalizeTimeSlot(b.scheduled_time);
+      if (slot) map.set(slot, b);
+    });
+    return map;
+  }, [dayBookings]);
+
   useEffect(() => {
     if (typeof Notification === 'undefined' || notifPermission !== 'granted') {
       return;
@@ -244,7 +432,56 @@ export default function AdminPage() {
       }
     } catch (err) {
       console.warn('Falha ao pedir permissão de notificação:', err);
-      setFeedback('Alertas nativos não são suportados neste navegador mobile, mas o aviso de 24h continua visível na tela.');
+      setFeedback(
+        'Alertas nativos não são suportados neste navegador mobile, mas o aviso de 24h continua visível na tela.'
+      );
+    }
+  }
+
+  async function handleOriginCepChange(value) {
+    const res = await fetchViaCepAddress(value);
+    setOriginCep(res.formatted);
+    if (res.digits.length !== 8) return;
+
+    setLoadingOriginCep(true);
+    setFeedback('');
+    if (res.notFound) {
+      setFeedback('Erro: CEP da origem não encontrado.');
+    } else if (res.error) {
+      setFeedback('Erro ao consultar o CEP da origem.');
+    } else if (res.address) {
+      setNewBooking((prev) => ({ ...prev, origin: res.address }));
+    }
+    setLoadingOriginCep(false);
+  }
+
+  async function handleDestinationCepChange(value) {
+    const res = await fetchViaCepAddress(value);
+    setDestCep(res.formatted);
+    if (res.digits.length !== 8) return;
+
+    setLoadingDestCep(true);
+    setFeedback('');
+    if (res.notFound) {
+      setFeedback('Erro: CEP do destino não encontrado.');
+    } else if (res.error) {
+      setFeedback('Erro ao consultar o CEP do destino.');
+    } else if (res.address) {
+      setNewBooking((prev) => ({ ...prev, destination: res.address }));
+    }
+    setLoadingDestCep(false);
+  }
+
+  function handleSelectCalendarDay(isoDate, openForm = true) {
+    setSelectedCalendarDate(isoDate);
+    setCalendarMonth(getMonthStart(isoDate));
+    setEditing(null);
+    setNewBooking((prev) => ({
+      ...prev,
+      scheduled_date: isoDate,
+    }));
+    if (openForm) {
+      setShowCreateForm(true);
     }
   }
 
@@ -268,16 +505,17 @@ export default function AdminPage() {
   }
 
   async function handleLogout() {
-    if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (error) {
-      setFeedback(`Erro ao sair: ${error.message}`);
-      return;
-    }
-    setEditing(null);
-    setShowCreateForm(false);
-    setFeedback('');
+  if (!supabase) return;
+
+  const { error } = await supabase.auth.signOut();
+
+  if (error) {
+    setFeedback(`Erro ao sair: ${error.message}`);
+    return;
   }
+
+  window.location.assign('/');
+}
 
   async function handleCreateBooking(event) {
     event.preventDefault();
@@ -294,9 +532,11 @@ export default function AdminPage() {
     const payload = {
       customer_name: newBooking.customer_name.trim(),
       customer_phone: newBooking.customer_phone.trim(),
+      customer_cpf: newBooking.customer_cpf.trim() || null,
+      customer_email: newBooking.customer_email.trim() || null,
       service: newBooking.service,
-      origin: newBooking.origin.trim(),
-      destination: newBooking.destination.trim(),
+      origin: formatAddressWithNumber(newBooking.origin, newBooking.origin_number),
+      destination: formatAddressWithNumber(newBooking.destination, newBooking.destination_number),
       scheduled_date: newBooking.scheduled_date,
       scheduled_time: newBooking.scheduled_time,
       passengers: newBooking.passengers,
@@ -319,7 +559,14 @@ export default function AdminPage() {
     }
 
     setBookings((prev) => (data ? [data, ...prev] : prev));
-    setNewBooking(INITIAL_BOOKING_FORM);
+    setSelectedCalendarDate(payload.scheduled_date);
+    setCalendarMonth(getMonthStart(payload.scheduled_date));
+    setNewBooking({
+      ...INITIAL_BOOKING_FORM,
+      scheduled_date: payload.scheduled_date,
+    });
+    setOriginCep('');
+    setDestCep('');
     setShowCreateForm(false);
 
     if (data?.status === 'confirmado' && openConfirmationWhatsapp(data)) {
@@ -336,14 +583,22 @@ export default function AdminPage() {
 
     const previous = bookings.find((item) => item.id === editing.id);
 
+    const updatedOrigin = formatAddressWithNumber(editing.origin, editing.origin_number);
+    const updatedDestination = formatAddressWithNumber(
+      editing.destination,
+      editing.destination_number
+    );
+
     const { error } = await supabase
       .from('bookings')
       .update({
         customer_name: editing.customer_name.trim(),
         customer_phone: editing.customer_phone.trim(),
+        customer_cpf: editing.customer_cpf?.trim() || null,
+        customer_email: editing.customer_email?.trim() || null,
         service: editing.service,
-        origin: editing.origin.trim(),
-        destination: editing.destination.trim(),
+        origin: updatedOrigin,
+        destination: updatedDestination,
         scheduled_date: editing.scheduled_date || null,
         scheduled_time: editing.scheduled_time || null,
         passengers: editing.passengers,
@@ -358,7 +613,12 @@ export default function AdminPage() {
       return;
     }
 
-    const merged = { ...previous, ...editing };
+    const merged = {
+      ...previous,
+      ...editing,
+      origin: updatedOrigin,
+      destination: updatedDestination,
+    };
     setBookings((prev) =>
       prev.map((item) => (item.id === editing.id ? merged : item))
     );
@@ -431,6 +691,8 @@ export default function AdminPage() {
       return [
         item.customer_name,
         item.customer_phone,
+        item.customer_cpf,
+        item.customer_email,
         item.origin,
         item.destination,
         item.service,
@@ -441,6 +703,32 @@ export default function AdminPage() {
         .some((val) => String(val).toLowerCase().includes(q));
     });
   }, [bookings, search, statusFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, statusFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredBookings.length / ITEMS_PER_PAGE));
+  const paginatedBookings = filteredBookings.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
+  // O dashboard acompanha o mesmo mês exibido no calendário.
+  const dashboardStats = useMemo(() => {
+    const year = calendarMonth.getFullYear();
+    const month = String(calendarMonth.getMonth() + 1).padStart(2, '0');
+    const monthPrefix = `${year}-${month}`;
+    const monthBookings = bookings.filter(
+      (item) => item.scheduled_date?.startsWith(monthPrefix)
+    );
+
+    return {
+      total: monthBookings.length,
+      pending: monthBookings.filter((item) => item.status === 'pendente').length,
+      confirmed: monthBookings.filter((item) => item.status === 'confirmado').length,
+      completed: monthBookings.filter((item) => item.status === 'concluido').length,
+    };
+  }, [bookings, calendarMonth]);
+
+ 
+
 
   if (authLoading) {
     return (
@@ -488,18 +776,12 @@ export default function AdminPage() {
         <SiteHeader isAdminPage />
         <main className="container admin-main" style={{ maxWidth: 580 }}>
           <div className="google-login-card google-login-card--standalone">
-            <GoogleLoginCard
-              session={session}
-              isAdmin={false}
-              onLogin={handleGoogleLogin}
-              onLogout={handleLogout}
-            />
             <p>
               A conta <strong>{session.user.email}</strong> não tem permissão para acessar este painel.
             </p>
             <div className="admin-actions">
               <button type="button" className="button button-ghost" onClick={handleLogout}>
-                Sair e trocar de conta
+                ✕ Sair
               </button>
               <a href="/" className="button button-outline">
                 Voltar ao site
@@ -529,10 +811,21 @@ export default function AdminPage() {
               className="button button-primary"
               onClick={() => {
                 setEditing(null);
-                setShowCreateForm((prev) => !prev);
+                setShowCreateForm((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setNewBooking({
+                      ...INITIAL_BOOKING_FORM,
+                      scheduled_date: selectedCalendarDate,
+                    });
+                    setOriginCep('');
+                    setDestCep('');
+                  }
+                  return next;
+                });
               }}
             >
-              {showCreateForm ? 'Fechar novo agendamento' : '+ Novo agendamento'}
+              {showCreateForm ? 'Fechar formulário' : '+ Novo agendamento'}
             </button>
             {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
               <button
@@ -546,12 +839,7 @@ export default function AdminPage() {
             <button type="button" className="button button-ghost" onClick={loadBookings}>
               Atualizar
             </button>
-            <GoogleLoginCard
-              session={session}
-              isAdmin={true}
-              onLogin={handleGoogleLogin}
-              onLogout={handleLogout}
-            />
+            
           </div>
         </header>
 
@@ -575,9 +863,215 @@ export default function AdminPage() {
           </p>
         )}
 
+
+        <section className="admin-dashboard-section" aria-label="Resumo mensal dos agendamentos">
+          <div className="admin-dashboard-heading">
+            <div>
+              <span className="admin-section-kicker">VISÃO GERAL</span>
+              <h2>Resumo de agendamentos</h2>
+              <p>Indicadores referentes a <strong>{monthLabel}</strong></p>
+            </div>
+            <span className="admin-month-context"><span aria-hidden="true">▦</span> {monthLabel}</span>
+          </div>
+          <div className="admin-dashboard">
+            <article className="admin-stat-card admin-stat-card--total">
+              <span>Total no mês</span><strong>{dashboardStats.total}</strong>
+              <small>Agendamentos registrados</small>
+            </article>
+            <article className="admin-stat-card admin-stat-card--pending">
+              <span>Pendentes</span><strong>{dashboardStats.pending}</strong>
+              <small>Aguardando atendimento</small>
+            </article>
+            <article className="admin-stat-card admin-stat-card--confirmed">
+              <span>Confirmados</span><strong>{dashboardStats.confirmed}</strong>
+              <small>Serviços confirmados</small>
+            </article>
+            <article className="admin-stat-card admin-stat-card--completed">
+              <span>Concluídos</span><strong>{dashboardStats.completed}</strong>
+              <small>Serviços finalizados</small>
+            </article>
+          </div>
+        </section>
+
+        <section className="admin-form-card admin-calendar-card" style={{ marginTop: 16 }}>
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              marginBottom: 14,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, textTransform: 'capitalize' }}>{monthLabel}</h2>
+              <small style={{ color: 'var(--admin-muted)' }}>
+                Clique em um dia para agendar • Selecionado: {formatDateBR(selectedCalendarDate)}
+              </small>
+            </div>
+            <div className="admin-actions">
+              <button
+                type="button"
+                className="button button-ghost"
+                onClick={() =>
+                  setCalendarMonth(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1)
+                  )
+                }
+              >
+                ← Mês anterior
+              </button>
+              <button
+                type="button"
+                className="button button-outline"
+                onClick={() => {
+                  setSelectedCalendarDate(todayIso);
+                  setCalendarMonth(getMonthStart(todayIso));
+                }}
+              >
+                Hoje
+              </button>
+              <button
+                type="button"
+                className="button button-ghost"
+                onClick={() =>
+                  setCalendarMonth(
+                    (prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1)
+                  )
+                }
+              >
+                Próximo mês →
+              </button>
+            </div>
+          </div>
+
+          <div className="admin-calendar-legend" aria-label="Legenda dos status">
+            <span><i className="legend-dot legend-dot--pending" /> Pendente</span>
+            <span><i className="legend-dot legend-dot--confirmed" /> Confirmado</span>
+            <span><i className="legend-dot legend-dot--completed" /> Concluído</span>
+            <span><i className="legend-dot legend-dot--cancelled" /> Cancelado</span>
+          </div>
+
+          <div className="admin-calendar-scroll">
+            <div className="admin-calendar-grid">
+              {WEEKDAYS_PT.map((weekday) => (
+                <div
+                  key={weekday}
+                  className="admin-calendar-weekday"
+                >
+                  {weekday}
+                </div>
+              ))}
+
+              {monthCells.map((cell, idx) => {
+                if (!cell) {
+                  return <div key={`empty-${idx}`} className="admin-calendar-empty" aria-hidden="true" />;
+                }
+
+                const dayItems = bookingsByDate.get(cell.iso) || [];
+                const isSelected = cell.iso === selectedCalendarDate;
+                const isToday = cell.iso === todayIso;
+
+                return (
+                  <button
+                    key={cell.iso}
+                    type="button"
+                    className={`admin-calendar-day${isSelected ? ' is-selected' : ''}${isToday ? ' is-today' : ''}${dayItems.length ? ' has-bookings' : ''}`}
+                    onClick={() => handleSelectCalendarDay(cell.iso, true)}
+                    aria-pressed={isSelected}
+                    aria-label={`${formatDateBR(cell.iso)} — ${dayItems.length} agendamento(s)`}
+                  >
+                    <div className="admin-calendar-day-heading">
+                      <span className="admin-calendar-date-number">{cell.day}</span>
+                      {isToday && <span className="admin-calendar-today-label">HOJE</span>}
+                      {dayItems.length > 0 && (
+                        <span className="admin-calendar-count">{dayItems.length}</span>
+                      )}
+                    </div>
+
+                    <div className="admin-calendar-events">
+                      {dayItems.slice(0, 3).map((b) => {
+                        const timeStr = normalizeTimeSlot(b.scheduled_time) || '—';
+                        return (
+                          <div
+                            key={b.id}
+                            className={`admin-calendar-event admin-calendar-event--${b.status}`}
+                            title={`${timeStr} — ${b.customer_name} (${b.status})`}
+                          >
+                            <span className="admin-calendar-event-time">{timeStr}</span>
+                            <span className="admin-calendar-event-name">{b.customer_name}</span>
+                          </div>
+                        );
+                      })}
+                      {dayItems.length > 3 && (
+                        <span className="admin-calendar-more">+{dayItems.length - 3} outro(s)</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {showCreateForm && (
           <form onSubmit={handleCreateBooking} className="admin-form-card quote-box" style={{ marginTop: 20 }}>
-            <h3>Novo agendamento</h3>
+            <h3>Novo agendamento — {formatDateBR(selectedCalendarDate)}</h3>
+
+            <div className="admin-calendar-panel" style={{ marginBottom: 16 }}>
+              <small style={{ display: 'block', marginBottom: 8, color: 'var(--admin-muted)' }}>
+                Horários do dia ({bookedTimeMap.size} marcado(s) — clique em um horário livre para preencher):
+              </small>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(135px, 1fr))', gap: 8 }}>
+                {TIME_SLOTS.map((slot) => {
+                  const booked = bookedTimeMap.get(slot);
+                  const isSelected = normalizeTimeSlot(newBooking.scheduled_time) === slot;
+
+                  if (booked) {
+                    const stStyle = getStatusStyle(booked.status);
+                    return (
+                      <div
+                        key={slot}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: `1px solid ${stStyle.border}`,
+                          background: stStyle.bg,
+                          color: stStyle.text,
+                          fontSize: 12,
+                        }}
+                      >
+                        <strong>{slot} • Marcado</strong>
+                        <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {booked.customer_name} ({booked.status})
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      className={`button ${isSelected ? 'button-primary' : 'button-outline'}`}
+                      style={{ justifyContent: 'space-between', padding: '8px 10px', fontSize: 12 }}
+                      onClick={() =>
+                        setNewBooking((prev) => ({
+                          ...prev,
+                          scheduled_date: selectedCalendarDate,
+                          scheduled_time: slot,
+                        }))
+                      }
+                    >
+                      <span>{slot}</span>
+                      <span>Livre</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="quote-fields">
               <label>
                 Cliente *
@@ -600,6 +1094,28 @@ export default function AdminPage() {
               </label>
 
               <label>
+                CPF
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={newBooking.customer_cpf}
+                  onChange={(e) => setNewBooking({ ...newBooking, customer_cpf: formatCpf(e.target.value) })}
+                  placeholder="000.000.000-00"
+                  maxLength={14}
+                />
+              </label>
+
+              <label>
+                E-mail
+                <input
+                  type="email"
+                  value={newBooking.customer_email}
+                  onChange={(e) => setNewBooking({ ...newBooking, customer_email: e.target.value })}
+                  placeholder="cliente@email.com"
+                />
+              </label>
+
+              <label>
                 Serviço
                 <select
                   value={newBooking.service}
@@ -613,39 +1129,75 @@ export default function AdminPage() {
                 </select>
               </label>
 
-              <label>
-                Status inicial
-                <select
-                  value={newBooking.status}
-                  onChange={(e) => setNewBooking({ ...newBooking, status: e.target.value })}
-                >
-                  {STATUS_OPTIONS.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              onChange={(e) => setNewBooking({ ...newBooking, status: e.target.value })}
 
               <label>
-                Origem *
+                CEP da origem {loadingOriginCep ? '(buscando...)' : ''}
                 <input
-                  required
-                  value={newBooking.origin}
-                  onChange={(e) => setNewBooking({ ...newBooking, origin: e.target.value })}
-                  placeholder="Ex.: Jundiaí"
+                  type="text"
+                  inputMode="numeric"
+                  value={originCep}
+                  onChange={(e) => handleOriginCepChange(e.target.value)}
+                  placeholder="00000-000"
+                  maxLength={9}
                 />
               </label>
 
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
+                <label>
+                  Origem *
+                  <input
+                    required
+                    value={newBooking.origin}
+                    onChange={(e) => setNewBooking({ ...newBooking, origin: e.target.value })}
+                    placeholder="Rua, bairro, cidade - UF"
+                  />
+                </label>
+
+                <label>
+                  Nº
+                  <input
+                    type="text"
+                    value={newBooking.origin_number}
+                    onChange={(e) => setNewBooking({ ...newBooking, origin_number: e.target.value })}
+                    placeholder="123"
+                  />
+                </label>
+              </div>
+
               <label>
-                Destino *
+                CEP do destino {loadingDestCep ? '(buscando...)' : ''}
                 <input
-                  required
-                  value={newBooking.destination}
-                  onChange={(e) => setNewBooking({ ...newBooking, destination: e.target.value })}
-                  placeholder="Ex.: Aeroporto de Viracopos (VCP)"
+                  type="text"
+                  inputMode="numeric"
+                  value={destCep}
+                  onChange={(e) => handleDestinationCepChange(e.target.value)}
+                  placeholder="00000-000"
+                  maxLength={9}
                 />
               </label>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
+                <label>
+                  Destino *
+                  <input
+                    required
+                    value={newBooking.destination}
+                    onChange={(e) => setNewBooking({ ...newBooking, destination: e.target.value })}
+                    placeholder="Rua, bairro, cidade - UF"
+                  />
+                </label>
+
+                <label>
+                  Nº
+                  <input
+                    type="text"
+                    value={newBooking.destination_number}
+                    onChange={(e) => setNewBooking({ ...newBooking, destination_number: e.target.value })}
+                    placeholder="456"
+                  />
+                </label>
+              </div>
 
               <label>
                 Data *
@@ -653,7 +1205,14 @@ export default function AdminPage() {
                   type="date"
                   required
                   value={newBooking.scheduled_date}
-                  onChange={(e) => setNewBooking({ ...newBooking, scheduled_date: e.target.value })}
+                  onChange={(e) => {
+                    const nextDate = e.target.value;
+                    setNewBooking({ ...newBooking, scheduled_date: nextDate });
+                    if (nextDate) {
+                      setSelectedCalendarDate(nextDate);
+                      setCalendarMonth(getMonthStart(nextDate));
+                    }
+                  }}
                 />
               </label>
 
@@ -713,7 +1272,8 @@ export default function AdminPage() {
                 className="button button-ghost"
                 onClick={() => {
                   setShowCreateForm(false);
-                  setNewBooking(INITIAL_BOOKING_FORM);
+                  setOriginCep('');
+                  setDestCep('');
                 }}
               >
                 Cancelar
@@ -725,7 +1285,7 @@ export default function AdminPage() {
         <div className="admin-toolbar">
           <input
             type="search"
-            placeholder="Buscar por cliente, telefone, origem, destino ou data (dd/mm/aaaa)..."
+            placeholder="Buscar por cliente, telefone, CPF, e-mail, origem, destino ou data..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -760,21 +1320,63 @@ export default function AdminPage() {
                 />
               </label>
               <label>
-                Origem
+                CPF
                 <input
-                  required
-                  value={editing.origin}
-                  onChange={(e) => setEditing({ ...editing, origin: e.target.value })}
+                  type="text"
+                  inputMode="numeric"
+                  value={editing.customer_cpf || ''}
+                  onChange={(e) => setEditing({ ...editing, customer_cpf: formatCpf(e.target.value) })}
+                  placeholder="000.000.000-00"
+                  maxLength={14}
                 />
               </label>
               <label>
-                Destino
+                E-mail
                 <input
-                  required
-                  value={editing.destination}
-                  onChange={(e) => setEditing({ ...editing, destination: e.target.value })}
+                  type="email"
+                  value={editing.customer_email || ''}
+                  onChange={(e) => setEditing({ ...editing, customer_email: e.target.value })}
+                  placeholder="cliente@email.com"
                 />
               </label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
+                <label>
+                  Origem
+                  <input
+                    required
+                    value={editing.origin}
+                    onChange={(e) => setEditing({ ...editing, origin: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Nº
+                  <input
+                    type="text"
+                    value={editing.origin_number || ''}
+                    onChange={(e) => setEditing({ ...editing, origin_number: e.target.value })}
+                    placeholder="123"
+                  />
+                </label>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
+                <label>
+                  Destino
+                  <input
+                    required
+                    value={editing.destination}
+                    onChange={(e) => setEditing({ ...editing, destination: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Nº
+                  <input
+                    type="text"
+                    value={editing.destination_number || ''}
+                    onChange={(e) => setEditing({ ...editing, destination_number: e.target.value })}
+                    placeholder="456"
+                  />
+                </label>
+              </div>
               <label>
                 Data
                 <input
@@ -796,6 +1398,11 @@ export default function AdminPage() {
                 <select
                   value={editing.status}
                   onChange={(e) => setEditing({ ...editing, status: e.target.value })}
+                  style={{
+                    background: getStatusStyle(editing.status).bg,
+                    borderColor: getStatusStyle(editing.status).border,
+                    color: getStatusStyle(editing.status).text,
+                  }}
                 >
                   {STATUS_OPTIONS.map((st) => (
                     <option key={st} value={st}>
@@ -838,60 +1445,78 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {filteredBookings.map((b) => (
-                  <tr key={b.id}>
-                    <td>
-                      <strong>{b.customer_name}</strong>
-                      <div>
-                        <small style={{ color: 'var(--admin-muted)' }}>
-                          {b.customer_phone} • {b.service}
-                        </small>
-                      </div>
-                    </td>
-                    <td>
-                      {b.origin} → {b.destination}
-                    </td>
-                    <td>
-                      {formatDateBR(b.scheduled_date)} {b.scheduled_time || ''}
-                    </td>
-                    <td>
-                      <select
-                        value={b.status}
-                        onChange={(e) => handleQuickStatus(b.id, e.target.value)}
-                      >
-                        {STATUS_OPTIONS.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </td>
-                    <td align="right" style={{ whiteSpace: 'nowrap' }}>
-                      <a
-                        href={buildReminderWhatsappUrl(b)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="button button-ghost"
-                      >
-                        WhatsApp
-                      </a>{' '}
-                      <button
-                        type="button"
-                        className="button button-ghost"
-                        onClick={() => setEditing(b)}
-                      >
-                        Editar
-                      </button>{' '}
-                      <button
-                        type="button"
-                        className="button button-outline"
-                        onClick={() => handleDelete(b.id)}
-                      >
-                        Excluir
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {paginatedBookings.map((b) => {
+                  const stStyle = getStatusStyle(b.status);
+                  return (
+                    <tr key={b.id}>
+                      <td>
+                        <strong>{b.customer_name}</strong>
+                        <div>
+                          <small style={{ color: 'var(--admin-muted)' }}>
+                            {b.customer_phone} • {b.service}
+                          </small>
+                        </div>
+                        {(b.customer_cpf || b.customer_email) && (
+                          <div>
+                            <small style={{ color: 'var(--admin-muted)' }}>
+                              {[b.customer_cpf, b.customer_email].filter(Boolean).join(' • ')}
+                            </small>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {b.origin} → {b.destination}
+                      </td>
+                      <td>
+                        {formatDateBR(b.scheduled_date)} {b.scheduled_time || ''}
+                      </td>
+                      <td>
+                        <select
+                          value={b.status}
+                          onChange={(e) => handleQuickStatus(b.id, e.target.value)}
+                          style={{
+                            background: stStyle.bg,
+                            border: `1px solid ${stStyle.border}`,
+                            color: stStyle.text,
+                            borderRadius: 6,
+                            padding: '4px 8px',
+                            fontWeight: 600,
+                          }}
+                        >
+                          {STATUS_OPTIONS.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td align="right" style={{ whiteSpace: 'nowrap' }}>
+                        <a
+                          href={buildReminderWhatsappUrl(b)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="button button-ghost"
+                        >
+                          WhatsApp
+                        </a>{' '}
+                        <button
+                          type="button"
+                          className="button button-ghost"
+                          onClick={() => setEditing(b)}
+                        >
+                          Editar
+                        </button>{' '}
+                        <button
+                          type="button"
+                          className="button button-outline"
+                          onClick={() => handleDelete(b.id)}
+                        >
+                          Excluir
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
                 {!filteredBookings.length && (
                   <tr>
                     <td colSpan={5} style={{ padding: 28, textAlign: 'center', color: 'var(--admin-muted)' }}>
@@ -901,6 +1526,14 @@ export default function AdminPage() {
                 )}
               </tbody>
             </table>
+            <div className="admin-pagination">
+              <span>Exibindo {filteredBookings.length ? (currentPage - 1) * ITEMS_PER_PAGE + 1 : 0}–{Math.min(currentPage * ITEMS_PER_PAGE, filteredBookings.length)} de {filteredBookings.length} agendamento(s)</span>
+              <div className="admin-pagination-controls">
+                <button type="button" className="button button-ghost" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} aria-label="Página anterior">‹</button>
+                <span style={{ minWidth: 72, textAlign: 'center' }}>Página {currentPage} de {totalPages}</span>
+                <button type="button" className="button button-ghost" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} aria-label="Próxima página">›</button>
+              </div>
+            </div>
           </div>
         )}
       </main>

@@ -1,5 +1,6 @@
+
 import React, { useEffect, useState } from 'react';
-import { Menu, X, MessageCircle } from 'lucide-react';
+import { Menu, X, MessageCircle, ChevronDown, LogOut, LayoutDashboard } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 const CONTACT = {
@@ -27,6 +28,7 @@ const getWhatsappUrl = (
 
 export default function SiteHeader({ isAdminPage = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [session, setSession] = useState(null);
 
   useEffect(() => {
@@ -36,21 +38,55 @@ export default function SiteHeader({ isAdminPage = false }) {
       setSession(data.session ?? null);
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession ?? null);
-    });
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (_event, nextSession) => {
+        setSession(nextSession ?? null);
+      }
+    );
 
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  const userEmail = session?.user?.email?.toLowerCase() || '';
+  const user = session?.user;
+  const userEmail = user?.email?.toLowerCase() || '';
   const isAdmin = Boolean(session && ALLOWED_ADMINS.has(userEmail));
+
   const avatar =
-    session?.user?.user_metadata?.avatar_url ||
-    session?.user?.user_metadata?.picture ||
+    user?.user_metadata?.avatar_url ||
+    user?.user_metadata?.picture ||
     '';
 
+  const userName =
+    user?.user_metadata?.full_name ||
+    user?.user_metadata?.name ||
+    user?.user_metadata?.display_name ||
+    user?.email?.split('@')[0] ||
+    'Administrador';
+
+  const initials = userName
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0])
+    .join('')
+    .toUpperCase();
+
   const resolveHref = (hash) => (isAdminPage ? `/${hash}` : hash);
+
+  const handleLogout = async () => {
+    if (!supabase) return;
+
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      console.error('Erro ao sair da conta:', error.message);
+      return;
+    }
+
+    setProfileOpen(false);
+    setMenuOpen(false);
+    window.location.href = '/';
+  };
 
   return (
     <header className="header">
@@ -70,7 +106,10 @@ export default function SiteHeader({ isAdminPage = false }) {
         <button
           type="button"
           className="mobile-toggle"
-          onClick={() => setMenuOpen((prev) => !prev)}
+          onClick={() => {
+            setMenuOpen((prev) => !prev);
+            setProfileOpen(false);
+          }}
           aria-expanded={menuOpen}
           aria-controls="main-nav"
           aria-label={menuOpen ? 'Fechar menu' : 'Abrir menu'}
@@ -78,7 +117,10 @@ export default function SiteHeader({ isAdminPage = false }) {
           {menuOpen ? <X size={22} /> : <Menu size={22} />}
         </button>
 
-        <nav id="main-nav" className={menuOpen ? 'nav open' : 'nav'}>
+        <nav
+          id="main-nav"
+          className={menuOpen ? 'nav open' : 'nav'}
+        >
           {NAV_ITEMS.map(({ label, hash }) => (
             <a
               key={hash}
@@ -90,21 +132,79 @@ export default function SiteHeader({ isAdminPage = false }) {
           ))}
 
           {isAdmin && (
-            <a
-              href="/admin"
-              className="nav-admin-link"
-              onClick={() => setMenuOpen(false)}
-            >
-              {avatar && (
-                <img
-                  src={avatar}
-                  alt="Admin"
-                  referrerPolicy="no-referrer"
-                  className="nav-admin-avatar"
+            <div className="nav-admin-profile">
+              <button
+                type="button"
+                className="nav-admin-trigger"
+                onClick={() => setProfileOpen((prev) => !prev)}
+                aria-expanded={profileOpen}
+              >
+                {avatar ? (
+                  <img
+                    src={avatar}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="nav-admin-avatar"
+                  />
+                ) : (
+                  <span className="nav-admin-avatar nav-admin-initials">
+                    {initials}
+                  </span>
+                )}
+
+                <span className="nav-admin-name">{userName}</span>
+
+                <ChevronDown
+                  size={16}
+                  className={profileOpen ? 'admin-chevron rotated' : 'admin-chevron'}
                 />
+              </button>
+
+              {profileOpen && (
+                <div className="nav-admin-dropdown">
+                  <div className="nav-admin-dropdown-user">
+                    {avatar ? (
+                      <img
+                        src={avatar}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <span className="nav-admin-avatar nav-admin-initials">
+                        {initials}
+                      </span>
+                    )}
+
+                    <div>
+                      <strong>{userName}</strong>
+                      <small>{userEmail}</small>
+                    </div>
+                  </div>
+
+                  <div className="nav-admin-divider" />
+
+                  <a
+                    href="/admin"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      setMenuOpen(false);
+                    }}
+                  >
+                    <LayoutDashboard size={17} />
+                    Acessar painel
+                  </a>
+
+                  <button
+                    type="button"
+                    className="nav-admin-logout"
+                    onClick={handleLogout}
+                  >
+                    <LogOut size={17} />
+                    Sair da conta
+                  </button>
+                </div>
               )}
-              <span>Admin</span>
-            </a>
+            </div>
           )}
 
           <a
@@ -113,7 +213,8 @@ export default function SiteHeader({ isAdminPage = false }) {
             target="_blank"
             rel="noopener noreferrer"
           >
-            <MessageCircle size={17} /> Orçamento
+            <MessageCircle size={17} />
+            Orçamento
           </a>
         </nav>
 

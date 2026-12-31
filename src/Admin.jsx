@@ -6,6 +6,7 @@ import SiteHeader from './components/SiteHeader';
 const ALLOWED_ADMINS = new Set([
   'lucasmarques630@gmail.com',
   'songdjesus@gmail.com',
+  'songtransportes@gmail.com',
 ]);
 
 const STATUS_OPTIONS = ['pendente', 'confirmado', 'concluido', 'cancelado'];
@@ -67,6 +68,7 @@ const INITIAL_BOOKING_FORM = {
 };
 
 const UPCOMING_WINDOW_MS = 24 * 60 * 60 * 1000;
+const ITEMS_PER_PAGE = 8;
 
 function getStatusStyle(status) {
   return STATUS_STYLES[status] || STATUS_STYLES.pendente;
@@ -74,6 +76,10 @@ function getStatusStyle(status) {
 
 function isAllowedEmail(email) {
   return ALLOWED_ADMINS.has((email || '').trim().toLowerCase());
+}
+
+function navigateToHome() {
+  window.location.assign('/');
 }
 
 function formatCpf(value) {
@@ -197,6 +203,67 @@ function openConfirmationWhatsapp(booking) {
   return true;
 }
 
+function escapeCsvCell(value) {
+  const str = String(value ?? '');
+  if (/[",;\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function exportBookingsToCsv(rows, filename) {
+  const headers = [
+    'Cliente',
+    'Telefone',
+    'CPF',
+    'E-mail',
+    'Serviço',
+    'Origem',
+    'Destino',
+    'Data',
+    'Hora',
+    'Passageiros',
+    'Malas',
+    'Status',
+    'Observações',
+  ];
+
+  const lines = [
+    headers.map(escapeCsvCell).join(';'),
+    ...rows.map((b) =>
+      [
+        b.customer_name,
+        b.customer_phone,
+        b.customer_cpf || '',
+        b.customer_email || '',
+        b.service || '',
+        b.origin || '',
+        b.destination || '',
+        formatDateBR(b.scheduled_date),
+        normalizeTimeSlot(b.scheduled_time),
+        b.passengers || '',
+        b.luggage || '',
+        b.status || '',
+        b.notes || '',
+      ]
+        .map(escapeCsvCell)
+        .join(';')
+    ),
+  ];
+
+  const blob = new Blob([`\uFEFF${lines.join('\n')}`], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
 async function fetchViaCepAddress(cepValue) {
   const digits = String(cepValue || '').replace(/\D/g, '').slice(0, 8);
   const formatted =
@@ -233,14 +300,12 @@ export default function AdminPage() {
   const [session, setSession] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [loginLoading, setLoginLoading] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
 
   const [bookings, setBookings] = useState([]);
   const [loadingBookings, setLoadingBookings] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('todos');
   const [currentPage, setCurrentPage] = useState(1);
-  const ITEMS_PER_PAGE = 8;
   const [feedback, setFeedback] = useState('');
 
   const [notifPermission, setNotifPermission] = useState(() =>
@@ -268,10 +333,6 @@ export default function AdminPage() {
 
   const userEmail = session?.user?.email?.toLowerCase() || '';
   const isAdmin = Boolean(session && isAllowedEmail(userEmail));
-  const userMetadata = session?.user?.user_metadata || {};
-  const userName = userMetadata.full_name || userMetadata.name || session?.user?.email?.split('@')[0] || 'Administrador';
-  const userAvatar = userMetadata.avatar_url || userMetadata.picture || '';
-  const userInitials = userName.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
   const isErrorFeedback =
     feedback.toLowerCase().startsWith('erro') ||
     feedback.toLowerCase().startsWith('falha');
@@ -362,6 +423,11 @@ export default function AdminPage() {
     });
     return map;
   }, [bookings]);
+
+  const todayBookings = useMemo(
+    () => (bookingsByDate.get(todayIso) || []).filter((b) => b.status !== 'cancelado'),
+    [bookingsByDate, todayIso]
+  );
 
   const monthCells = useMemo(() => buildMonthCells(calendarMonth), [calendarMonth]);
   const monthLabel = useMemo(
@@ -505,17 +571,14 @@ export default function AdminPage() {
   }
 
   async function handleLogout() {
-  if (!supabase) return;
-
-  const { error } = await supabase.auth.signOut();
-
-  if (error) {
-    setFeedback(`Erro ao sair: ${error.message}`);
-    return;
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      setFeedback(`Erro ao sair: ${error.message}`);
+      return;
+    }
+    window.location.assign('/');
   }
-
-  window.location.assign('/');
-}
 
   async function handleCreateBooking(event) {
     event.preventDefault();
@@ -709,8 +772,12 @@ export default function AdminPage() {
   }, [search, statusFilter]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBookings.length / ITEMS_PER_PAGE));
-  const paginatedBookings = filteredBookings.slice((currentPage - 1) * ITEMS_PER_PAGE, currentPage * ITEMS_PER_PAGE);
-  // O dashboard acompanha o mesmo mês exibido no calendário.
+  const paginatedBookings = filteredBookings.slice(
+    (currentPage - 1) * ITEMS_PER_PAGE,
+    currentPage * ITEMS_PER_PAGE
+  );
+
+  // Dashboard acompanha o mês exibido no calendário
   const dashboardStats = useMemo(() => {
     const year = calendarMonth.getFullYear();
     const month = String(calendarMonth.getMonth() + 1).padStart(2, '0');
@@ -719,22 +786,60 @@ export default function AdminPage() {
       (item) => item.scheduled_date?.startsWith(monthPrefix)
     );
 
+    const pending = monthBookings.filter((item) => item.status === 'pendente').length;
+    const confirmed = monthBookings.filter((item) => item.status === 'confirmado').length;
+    const completed = monthBookings.filter((item) => item.status === 'concluido').length;
+    const cancelled = monthBookings.filter((item) => item.status === 'cancelado').length;
+    const activeTotal = pending + confirmed + completed;
+    const completionRate =
+      activeTotal > 0 ? Math.round((completed / activeTotal) * 100) : 0;
+
+    const serviceMap = new Map();
+    SERVICE_OPTIONS.forEach((srv) => serviceMap.set(srv, 0));
+    monthBookings.forEach((item) => {
+      if (item.status === 'cancelado') return;
+      const srv = item.service || 'Outros';
+      serviceMap.set(srv, (serviceMap.get(srv) || 0) + 1);
+    });
+
+    const serviceBreakdown = Array.from(serviceMap.entries())
+      .map(([name, count]) => ({
+        name,
+        count,
+        percent: activeTotal > 0 ? Math.round((count / activeTotal) * 100) : 0,
+      }))
+      .sort((a, b) => b.count - a.count);
+
     return {
       total: monthBookings.length,
-      pending: monthBookings.filter((item) => item.status === 'pendente').length,
-      confirmed: monthBookings.filter((item) => item.status === 'confirmado').length,
-      completed: monthBookings.filter((item) => item.status === 'concluido').length,
+      pending,
+      confirmed,
+      completed,
+      cancelled,
+      completionRate,
+      serviceBreakdown,
     };
   }, [bookings, calendarMonth]);
 
- 
-
+  function handleExportCsv() {
+    if (!filteredBookings.length) {
+      setFeedback('Erro: Não há agendamentos para exportar com o filtro atual.');
+      return;
+    }
+    const year = calendarMonth.getFullYear();
+    const month = String(calendarMonth.getMonth() + 1).padStart(2, '0');
+    exportBookingsToCsv(
+      filteredBookings,
+      `song-transportes-agendamentos-${year}-${month}.csv`
+    );
+    setFeedback(`${filteredBookings.length} agendamento(s) exportado(s) para CSV.`);
+  }
 
   if (authLoading) {
     return (
       <>
         <SiteHeader isAdminPage />
-        <main className="container admin-main">
+        <main className="container admin-main admin-main--auth">
           <div className="admin-form-card">Verificando sessão...</div>
         </main>
       </>
@@ -745,7 +850,7 @@ export default function AdminPage() {
     return (
       <>
         <SiteHeader isAdminPage />
-        <main className="container admin-main" style={{ maxWidth: 560 }}>
+        <main className="container admin-main admin-main--auth">
           <div className="google-login-card google-login-card--standalone">
             <GoogleLoginCard
               session={null}
@@ -756,9 +861,9 @@ export default function AdminPage() {
             />
           </div>
           <div className="admin-actions" style={{ marginTop: 16 }}>
-            <a href="/" className="button button-ghost">
+            <button type="button" className="button button-ghost" onClick={navigateToHome}>
               Voltar ao site
-            </a>
+            </button>
           </div>
           {feedback && (
             <p className={`admin-feedback ${isErrorFeedback ? 'admin-feedback--error' : ''}`}>
@@ -774,7 +879,7 @@ export default function AdminPage() {
     return (
       <>
         <SiteHeader isAdminPage />
-        <main className="container admin-main" style={{ maxWidth: 580 }}>
+        <main className="container admin-main admin-main--auth">
           <div className="google-login-card google-login-card--standalone">
             <p>
               A conta <strong>{session.user.email}</strong> não tem permissão para acessar este painel.
@@ -783,15 +888,46 @@ export default function AdminPage() {
               <button type="button" className="button button-ghost" onClick={handleLogout}>
                 ✕ Sair
               </button>
-              <a href="/" className="button button-outline">
+              <button type="button" className="button button-outline" onClick={navigateToHome}>
                 Voltar ao site
-              </a>
+              </button>
             </div>
           </div>
         </main>
       </>
     );
   }
+
+  const statCards = [
+    {
+      key: 'todos',
+      label: 'Total no mês',
+      value: dashboardStats.total,
+      hint: `${dashboardStats.completionRate}% de conclusão`,
+      modifier: 'admin-stat-card--total',
+    },
+    {
+      key: 'pendente',
+      label: 'Pendentes',
+      value: dashboardStats.pending,
+      hint: 'Aguardando confirmação',
+      modifier: 'admin-stat-card--pending',
+    },
+    {
+      key: 'confirmado',
+      label: 'Confirmados',
+      value: dashboardStats.confirmed,
+      hint: 'Serviços confirmados',
+      modifier: 'admin-stat-card--confirmed',
+    },
+    {
+      key: 'concluido',
+      label: 'Concluídos',
+      value: dashboardStats.completed,
+      hint: `${dashboardStats.cancelled} cancelado(s)`,
+      modifier: 'admin-stat-card--completed',
+    },
+  ];
 
   return (
     <>
@@ -800,9 +936,14 @@ export default function AdminPage() {
         <header className="admin-header">
           <div>
             <h1>Agendamentos — Admin</h1>
-            <a href="/" className="text-link">
+            <button
+              type="button"
+              className="text-link"
+              onClick={navigateToHome}
+              style={{ background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}
+            >
               ← Voltar para a página inicial
-            </a>
+            </button>
           </div>
 
           <div className="admin-actions">
@@ -827,6 +968,9 @@ export default function AdminPage() {
             >
               {showCreateForm ? 'Fechar formulário' : '+ Novo agendamento'}
             </button>
+            <button type="button" className="button button-outline" onClick={handleExportCsv}>
+              Exportar CSV
+            </button>
             {notifPermission !== 'granted' && notifPermission !== 'unsupported' && (
               <button
                 type="button"
@@ -839,7 +983,6 @@ export default function AdminPage() {
             <button type="button" className="button button-ghost" onClick={loadBookings}>
               Atualizar
             </button>
-            
           </div>
         </header>
 
@@ -863,32 +1006,154 @@ export default function AdminPage() {
           </p>
         )}
 
-
         <section className="admin-dashboard-section" aria-label="Resumo mensal dos agendamentos">
           <div className="admin-dashboard-heading">
             <div>
               <span className="admin-section-kicker">VISÃO GERAL</span>
               <h2>Resumo de agendamentos</h2>
-              <p>Indicadores referentes a <strong>{monthLabel}</strong></p>
+              <p>
+                Indicadores de <strong>{monthLabel}</strong> • clique em um card para filtrar a tabela
+              </p>
             </div>
-            <span className="admin-month-context"><span aria-hidden="true">▦</span> {monthLabel}</span>
+            <span className="admin-month-context">
+              <span aria-hidden="true">▦</span> {monthLabel}
+            </span>
           </div>
+
           <div className="admin-dashboard">
-            <article className="admin-stat-card admin-stat-card--total">
-              <span>Total no mês</span><strong>{dashboardStats.total}</strong>
-              <small>Agendamentos registrados</small>
+            {statCards.map((card) => {
+              const isActive = statusFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => setStatusFilter(card.key)}
+                  className={`admin-stat-card ${card.modifier}`}
+                  aria-pressed={isActive}
+                  style={{
+                    cursor: 'pointer',
+                    textAlign: 'left',
+                    borderColor: isActive ? 'var(--green-bright)' : undefined,
+                    boxShadow: isActive
+                      ? '0 0 0 2px rgba(59, 224, 78, 0.25), 0 15px 34px rgba(0, 0, 0, 0.28)'
+                      : undefined,
+                  }}
+                >
+                  <span>{card.label}</span>
+                  <strong>{card.value}</strong>
+                  <small>{card.hint}</small>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))',
+              gap: 15,
+              marginTop: 15,
+            }}
+          >
+            {/* Fila operacional de hoje */}
+            <article className="admin-form-card" style={{ marginBottom: 0, padding: 18 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Viagens de hoje</h3>
+                <small style={{ color: 'var(--admin-muted)' }}>
+                  {todayBookings.length} agendada(s)
+                </small>
+              </div>
+              {todayBookings.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--admin-muted)' }}>
+                  Nenhuma viagem ativa para hoje ({formatDateBR(todayIso)}).
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {todayBookings.slice(0, 4).map((b) => (
+                    <div
+                      key={b.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        padding: '8px 10px',
+                        borderRadius: 10,
+                        background: 'rgba(255, 255, 255, 0.03)',
+                        border: '1px solid rgba(255, 255, 255, 0.07)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: 'block', fontSize: 12.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {normalizeTimeSlot(b.scheduled_time) || '—'} • {b.customer_name}
+                        </strong>
+                        <small style={{ color: 'var(--admin-muted)', display: 'block', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {b.origin} → {b.destination}
+                        </small>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        {b.status === 'pendente' && (
+                          <button
+                            type="button"
+                            className="button button-primary"
+                            style={{ padding: '6px 10px', fontSize: 11 }}
+                            onClick={() => handleQuickStatus(b.id, 'confirmado')}
+                          >
+                            Confirmar
+                          </button>
+                        )}
+                        <a
+                          href={buildReminderWhatsappUrl(b)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="button button-ghost"
+                          style={{ padding: '6px 10px', fontSize: 11 }}
+                        >
+                          WhatsApp
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </article>
-            <article className="admin-stat-card admin-stat-card--pending">
-              <span>Pendentes</span><strong>{dashboardStats.pending}</strong>
-              <small>Aguardando atendimento</small>
-            </article>
-            <article className="admin-stat-card admin-stat-card--confirmed">
-              <span>Confirmados</span><strong>{dashboardStats.confirmed}</strong>
-              <small>Serviços confirmados</small>
-            </article>
-            <article className="admin-stat-card admin-stat-card--completed">
-              <span>Concluídos</span><strong>{dashboardStats.completed}</strong>
-              <small>Serviços finalizados</small>
+
+            {/* Distribuição por serviço */}
+            <article className="admin-form-card" style={{ marginBottom: 0, padding: 18 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h3 style={{ margin: 0, fontSize: 16 }}>Distribuição por serviço</h3>
+                <small style={{ color: 'var(--admin-muted)' }}>{monthLabel}</small>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {dashboardStats.serviceBreakdown.map((item) => (
+                  <div key={item.name}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 }}>
+                      <span style={{ color: 'var(--text-soft)' }}>{item.name}</span>
+                      <strong>
+                        {item.count} <small style={{ color: 'var(--admin-muted)', fontWeight: 500 }}>({item.percent}%)</small>
+                      </strong>
+                    </div>
+                    <div
+                      style={{
+                        height: 6,
+                        borderRadius: 999,
+                        background: 'rgba(255, 255, 255, 0.08)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${item.percent}%`,
+                          height: '100%',
+                          borderRadius: 999,
+                          background: 'linear-gradient(90deg, var(--green), var(--green-bright))',
+                          transition: 'width 0.3s ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
             </article>
           </div>
         </section>
@@ -956,10 +1221,7 @@ export default function AdminPage() {
           <div className="admin-calendar-scroll">
             <div className="admin-calendar-grid">
               {WEEKDAYS_PT.map((weekday) => (
-                <div
-                  key={weekday}
-                  className="admin-calendar-weekday"
-                >
+                <div key={weekday} className="admin-calendar-weekday">
                   {weekday}
                 </div>
               ))}
@@ -1129,7 +1391,19 @@ export default function AdminPage() {
                 </select>
               </label>
 
-              onChange={(e) => setNewBooking({ ...newBooking, status: e.target.value })}
+              <label>
+                Status inicial
+                <select
+                  value={newBooking.status}
+                  onChange={(e) => setNewBooking({ ...newBooking, status: e.target.value })}
+                >
+                  {STATUS_OPTIONS.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
               <label>
                 CEP da origem {loadingOriginCep ? '(buscando...)' : ''}
@@ -1527,11 +1801,32 @@ export default function AdminPage() {
               </tbody>
             </table>
             <div className="admin-pagination">
-              <span>Exibindo {filteredBookings.length ? (currentPage - 1) * ITEMS_PER_PAGE + 1 : 0}–{Math.min(currentPage * ITEMS_PER_PAGE, filteredBookings.length)} de {filteredBookings.length} agendamento(s)</span>
+              <span>
+                Exibindo {filteredBookings.length ? (currentPage - 1) * ITEMS_PER_PAGE + 1 : 0}–
+                {Math.min(currentPage * ITEMS_PER_PAGE, filteredBookings.length)} de {filteredBookings.length} agendamento(s)
+              </span>
               <div className="admin-pagination-controls">
-                <button type="button" className="button button-ghost" disabled={currentPage === 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))} aria-label="Página anterior">‹</button>
-                <span style={{ minWidth: 72, textAlign: 'center' }}>Página {currentPage} de {totalPages}</span>
-                <button type="button" className="button button-ghost" disabled={currentPage >= totalPages} onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))} aria-label="Próxima página">›</button>
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  disabled={currentPage === 1}
+                  onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                  aria-label="Página anterior"
+                >
+                  ‹
+                </button>
+                <span style={{ minWidth: 72, textAlign: 'center' }}>
+                  Página {currentPage} de {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="button button-ghost"
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+                  aria-label="Próxima página"
+                >
+                  ›
+                </button>
               </div>
             </div>
           </div>

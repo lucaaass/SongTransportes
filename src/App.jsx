@@ -33,7 +33,7 @@ import {
 const CONTACT = {
   phone: '5511973399265',
   formattedPhone: '(11) 9.7339-9265',
-  email: 'songdjesus@gmail.com',
+  email: 'songtransportes@gmail.com',
   region: 'Interior de São Paulo',
 };
 
@@ -77,7 +77,7 @@ const SERVICES = [
     icon: Plane,
     image: MEDIA.heroExecutive,
     imageAlt: 'Sedã executivo preto próximo ao aeroporto ao entardecer',
-    title: 'Viagens executivas',
+    title: 'Viagens Executivas',
     text: 'Traslados com conforto, pontualidade e discrição para reuniões, eventos e voos.',
     tag: 'Aeroporto de Viracopos, Guarulhos e Congonhas',
   },
@@ -85,7 +85,7 @@ const SERVICES = [
     icon: CarFront,
     image: MEDIA.privateTravel,
     imageAlt: 'Veículo executivo em rodovia do interior de São Paulo',
-    title: 'Viagens particulares',
+    title: 'Viagens Particulares',
     text: 'Deslocamentos sob medida para você e sua família viajarem com tranquilidade.',
     tag: 'Atendimento sob consulta',
   },
@@ -93,7 +93,7 @@ const SERVICES = [
     icon: Package,
     image: MEDIA.documentsCourier,
     imageAlt: 'Documentos corporativos e malote em interior executivo',
-    title: 'Documentos e malotes',
+    title: 'Documentos e Malotes',
     text: 'Coleta e entrega de documentos, contratos e volumes com responsabilidade e agilidade.',
     tag: 'Compromisso e agilidade',
   },
@@ -101,7 +101,7 @@ const SERVICES = [
     icon: Package,
     image: MEDIA.transportCargas,
     imageAlt: 'Transportes de cargas Jundiaí e região',
-    title: 'Transporte de cargas e fretes',
+    title: 'Transporte de Cargas e Fretes',
     text: 'Soluções de transportes de cargas, fretes e entregas para atender às suas necessidades, com responsabilidade e segurança.',
     tag: 'Responsabilidade e segurança',
   },
@@ -287,6 +287,7 @@ function Hero() {
   );
 }
 
+
 function ServicesSection() {
   const trackRef = useRef(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -312,7 +313,10 @@ function ServicesSection() {
   }
 
   useEffect(() => {
-    if (isPaused) return;
+    const desktop = window.matchMedia('(min-width: 1024px)');
+
+    // No desktop, os serviços ficam estáticos.
+    if (desktop.matches || isPaused) return;
 
     const interval = setInterval(() => {
       scrollToIndex(activeIndex + 1);
@@ -349,6 +353,34 @@ function ServicesSection() {
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
     >
+    <style>{`
+        /* DESKTOP: imagens visíveis e serviços estáticos */
+        @media (min-width: 1024px) {
+          .services-section .service-carousel-track {
+            display: grid !important;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 24px;
+            overflow: visible !important;
+            scroll-snap-type: none !important;
+          }
+
+          .services-section .service-card {
+            width: auto !important;
+            min-width: 0 !important;
+            transform: none !important;
+          }
+
+          .services-section .service-media {
+            display: block !important;
+          }
+
+          .services-section .carousel-controls,
+          .services-section .carousel-dots {
+            display: none !important;
+          }
+        }
+      `}</style>
+
       <div className="container">
         <div className="services-top-row">
           <div className="section-heading">
@@ -356,7 +388,7 @@ function ServicesSection() {
               <span /> COMO PODEMOS AJUDAR
             </span>
             <h2>
-              Nossos <em>serviços</em>
+              Nossos <em>Serviços</em>
             </h2>
             <p>
               Soluções de mobilidade e transporte pensadas para acompanhar a sua
@@ -487,7 +519,7 @@ function AboutSection() {
               target="_blank"
               rel="noopener noreferrer"
             >
-              Fale com a Song <ArrowRight size={18} />
+              Fale com a Song Transportes <ArrowRight size={18} />
             </a>
 
             <a className="button button-outline" href="#contato">
@@ -540,7 +572,7 @@ function FaqSection() {
             <span /> DÚVIDAS FREQUENTES
           </span>
           <h2>
-            Perguntas <em>comuns</em>
+            Perguntas <em>Comuns</em>
           </h2>
           <p>
             Informações objetivas para facilitar seu agendamento antes mesmo da
@@ -772,7 +804,7 @@ function ReviewsSection() {
             <span /> A EXPERIÊNCIA DE QUEM VIAJA COM A GENTE
           </span>
           <h2>
-            O que dizem nossos <em>clientes</em>
+            O que dizem Nossos <em>Clientes</em>
           </h2>
           <p>Sua opinião ajuda a Song Transportes a evoluir continuamente.</p>
         </div>
@@ -1002,15 +1034,66 @@ function ReviewsSection() {
   );
 }
 
+async function lookupViaCep(rawCep) {
+  const digits = String(rawCep || '').replace(/\D/g, '').slice(0, 8);
+  const formatted =
+    digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+
+  if (digits.length !== 8) {
+    return { digits, formatted, street: null, status: 'idle' };
+  }
+
+  try {
+    const res = await fetch(`https://viacep.com.br/ws/${digits}/json/`);
+    if (!res.ok) {
+      return { digits, formatted, street: null, status: 'error' };
+    }
+    const data = await res.json();
+    if (data.erro) {
+      return { digits, formatted, street: null, status: 'not_found' };
+    }
+
+    const parts = [
+      data.logradouro,
+      data.bairro,
+      data.localidade && data.uf ? `${data.localidade} - ${data.uf}` : data.localidade,
+    ].filter(Boolean);
+
+    return {
+      digits,
+      formatted,
+      street: parts.join(', '),
+      status: 'ok',
+    };
+  } catch {
+    return { digits, formatted, street: null, status: 'error' };
+  }
+}
+
+function formatAddressWithNumber(address, number) {
+  const base = String(address || '').trim();
+  const num = String(number || '').trim();
+  if (!base) return '';
+  return num ? `${base}, N.º ${num}` : base;
+}
+
 function QuoteCtaSection() {
   const [quote, setQuote] = useState({
-    service: 'Viagens executivas',
+    service: 'Viagens Executivas',
+    originCep: '',
     origin: '',
+    originNumber: '',
+    destinationCep: '',
     destination: '',
+    destinationNumber: '',
     date: '',
     time: '',
     passengers: '1 passageiro',
     luggage: 'Sem malas',
+  });
+  const [cepStatus, setCepStatus] = useState({
+    origin: '',
+    destination: '',
   });
   const [calendarOpen, setCalendarOpen] = useState(false);
   const datePickerRef = useRef(null);
@@ -1055,15 +1138,72 @@ function QuoteCtaSection() {
     setQuote((prev) => ({ ...prev, destination }));
   }
 
+  async function handleOriginCepChange(rawValue) {
+    const digits = String(rawValue || '').replace(/\D/g, '').slice(0, 8);
+    const formatted =
+      digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+
+    setQuote((prev) => ({ ...prev, originCep: formatted }));
+
+    if (digits.length < 8) {
+      setCepStatus((prev) => ({ ...prev, origin: '' }));
+      return;
+    }
+
+    setCepStatus((prev) => ({ ...prev, origin: 'Buscando rua...' }));
+    const result = await lookupViaCep(digits);
+
+    if (result.status === 'ok' && result.street) {
+      setQuote((prev) => ({ ...prev, origin: result.street }));
+      setCepStatus((prev) => ({ ...prev, origin: 'Rua preenchida' }));
+    } else if (result.status === 'not_found') {
+      setCepStatus((prev) => ({ ...prev, origin: 'CEP não encontrado' }));
+    } else {
+      setCepStatus((prev) => ({ ...prev, origin: 'Erro ao consultar CEP' }));
+    }
+  }
+
+  async function handleDestinationCepChange(rawValue) {
+    const digits = String(rawValue || '').replace(/\D/g, '').slice(0, 8);
+    const formatted =
+      digits.length > 5 ? `${digits.slice(0, 5)}-${digits.slice(5)}` : digits;
+
+    setQuote((prev) => ({ ...prev, destinationCep: formatted }));
+
+    if (digits.length < 8) {
+      setCepStatus((prev) => ({ ...prev, destination: '' }));
+      return;
+    }
+
+    setCepStatus((prev) => ({ ...prev, destination: 'Buscando rua...' }));
+    const result = await lookupViaCep(digits);
+
+    if (result.status === 'ok' && result.street) {
+      setQuote((prev) => ({ ...prev, destination: result.street }));
+      setCepStatus((prev) => ({ ...prev, destination: 'Rua preenchida' }));
+    } else if (result.status === 'not_found') {
+      setCepStatus((prev) => ({ ...prev, destination: 'CEP não encontrado' }));
+    } else {
+      setCepStatus((prev) => ({ ...prev, destination: 'Erro ao consultar CEP' }));
+    }
+  }
+
   function handleQuoteSubmit(event) {
     event.preventDefault();
     const formattedDate = formatDateBR(quote.date);
+    const fullOrigin = formatAddressWithNumber(quote.origin, quote.originNumber);
+    const fullDestination = formatAddressWithNumber(
+      quote.destination,
+      quote.destinationNumber
+    );
 
     const parts = [
       'Olá! Gostaria de solicitar um orçamento com a Song Transportes.',
       `Serviço: ${quote.service}`,
-      `Origem: ${quote.origin.trim()}`,
-      `Destino: ${quote.destination.trim()}`,
+      `CEP de origem: ${quote.originCep.trim() || 'Não informado'}`,
+      `Origem: ${fullOrigin}`,
+      `CEP de destino: ${quote.destinationCep.trim() || 'Não informado'}`,
+      `Destino: ${fullDestination}`,
       formattedDate ? `Data prevista: ${formattedDate}` : null,
       quote.time ? `Horário previsto: ${quote.time}` : null,
       `Passageiros: ${quote.passengers}`,
@@ -1117,9 +1257,9 @@ function QuoteCtaSection() {
                   setQuote((prev) => ({ ...prev, service: e.target.value }))
                 }
               >
-                <option value="Viagens executivas">Viagens executivas</option>
-                <option value="Viagens particulares">Viagens particulares</option>
-                <option value="Documentos e malotes">Documentos e malotes</option>
+                <option value="Viagens executivas">Viagens Executivas</option>
+                <option value="Viagens particulares">Viagens Particulares</option>
+                <option value="Documentos e malotes">Documentos e Malotes</option>
                 <option value="Transporte de cargas e fretes">
                   Transporte de cargas e fretes
                 </option>
@@ -1182,33 +1322,98 @@ function QuoteCtaSection() {
               )}
             </div>
 
+            {/* Esquerda: CEP de origem */}
             <label>
-              Origem *
+              CEP de origem {cepStatus.origin ? `(${cepStatus.origin})` : ''}
               <input
                 type="text"
-                required
-                maxLength={80}
-                value={quote.origin}
-                onChange={(e) =>
-                  setQuote((prev) => ({ ...prev, origin: e.target.value }))
-                }
-                placeholder="Ex.: Jundiaí, Campinas..."
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={9}
+                value={quote.originCep}
+                onChange={(e) => handleOriginCepChange(e.target.value)}
+                placeholder="Ex.: 13201-000"
+                style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               />
             </label>
 
+            {/* Direita: Origem + N.º no final */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 72px', gap: 8 }}>
+              <label>
+                Origem *
+                <textarea
+                  required
+                  maxLength={120}
+                  rows={1}
+                  value={quote.origin}
+                  onChange={(e) =>
+                    setQuote((prev) => ({ ...prev, origin: e.target.value }))
+                  }
+                  placeholder="Rua, bairro, cidade - UF"
+                />
+              </label>
+              <label>
+                N.º
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={quote.originNumber}
+                  onChange={(e) =>
+                    setQuote((prev) => ({ ...prev, originNumber: e.target.value }))
+                  }
+                  placeholder="123"
+                />
+              </label>
+            </div>
+
+            {/* Esquerda: CEP de destino */}
             <label>
-              Destino *
+              CEP de destino {cepStatus.destination ? `(${cepStatus.destination})` : ''}
               <input
                 type="text"
-                required
-                maxLength={80}
-                value={quote.destination}
-                onChange={(e) =>
-                  setQuote((prev) => ({ ...prev, destination: e.target.value }))
-                }
-                placeholder="Ex.: Viracopos, São Paulo..."
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={9}
+                value={quote.destinationCep}
+                onChange={(e) => handleDestinationCepChange(e.target.value)}
+                placeholder="Ex.: 13010-000"
+                style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               />
             </label>
+
+            {/* Direita: Destino + N.º no final */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 72px', gap: 8 }}>
+              <label>
+                Destino *
+                <textarea
+                  required
+                  maxLength={120}
+                  rows={1}
+                  value={quote.destination}
+                  onChange={(e) =>
+                    setQuote((prev) => ({ ...prev, destination: e.target.value }))
+                  }
+                  placeholder="Rua, bairro, cidade - UF"
+                />
+              </label>
+              <label>
+                N.º
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={quote.destinationNumber}
+                  onChange={(e) =>
+                    setQuote((prev) => ({
+                      ...prev,
+                      destinationNumber: e.target.value,
+                    }))
+                  }
+                  placeholder="456"
+                />
+              </label>
+            </div>
 
             <label>
               Horário previsto
